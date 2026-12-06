@@ -170,23 +170,30 @@ func (api *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"This organization does not let AI agents create and change objects")
 		return
 	}
-	if template, ids := templated(r.URL.Path); r.Method != http.MethodGet || len(ids) > 0 && template != "/v1/cost-reports/{id}/data" {
+	if template, ids := templated(r.URL.Path); r.Method != http.MethodGet || len(ids) > 0 && template != "/v1/cost-reports/{id}/data" && template != "/v1/cost-reports/{id}/sql" && template != "/v1/budgets/{id}/grid" &&
+		!strings.HasPrefix(template, "/v1/cost-reports/{id}/month-snapshots") {
 		api.serveObject(w, r, tok, template, ids, body)
 		return
 	}
 
 	need := map[string]costfluent.Capability{
-		"/v1/workspaces":                         costfluent.CapabilityViewWorkspace,
-		"/v1/costs":                              costfluent.CapabilityViewCosts,
-		"/v1/cost-reports":                       costfluent.CapabilityViewCostReports,
-		"/v1/cost-reports/" + reportID + "/data": costfluent.CapabilityViewCosts,
-		"/v1/annotations":                        costfluent.CapabilityViewCostReports,
-		"/v1/budgets":                            costfluent.CapabilityViewBudgets,
-		"/v1/anomalies":                          costfluent.CapabilityViewAnomalies,
-		"/v1/savings-items":                      costfluent.CapabilityViewSavingsItems,
-		"/v1/commitments":                        costfluent.CapabilityViewCosts,
-		"/v1/commitments/coverage":               costfluent.CapabilityViewCosts,
-		"/v1/kubernetes/efficiency":              costfluent.CapabilityViewCosts,
+		"/v1/workspaces":                                            costfluent.CapabilityViewWorkspace,
+		"/v1/costs":                                                 costfluent.CapabilityViewCosts,
+		"/v1/cost-reports":                                          costfluent.CapabilityViewCostReports,
+		"/v1/cost-reports/" + reportID + "/data":                    costfluent.CapabilityViewCosts,
+		"/v1/cost-reports/" + reportID + "/sql":                     costfluent.CapabilityViewCosts,
+		"/v1/cost-reports/" + reportID + "/month-snapshots":         costfluent.CapabilityViewCosts,
+		"/v1/cost-reports/" + reportID + "/month-snapshots/2026-11": costfluent.CapabilityViewCosts,
+		"/v1/annotations":                                           costfluent.CapabilityViewCostReports,
+		"/v1/change-events":                                         costfluent.CapabilityViewCostReports,
+		"/v1/events":                                                costfluent.CapabilityViewWorkspace,
+		"/v1/budgets":                                               costfluent.CapabilityViewBudgets,
+		"/v1/budgets/bud_1/grid":                                    costfluent.CapabilityViewBudgets,
+		"/v1/anomalies":                                             costfluent.CapabilityViewAnomalies,
+		"/v1/savings-items":                                         costfluent.CapabilityViewSavingsItems,
+		"/v1/commitments":                                           costfluent.CapabilityViewCosts,
+		"/v1/commitments/coverage":                                  costfluent.CapabilityViewCosts,
+		"/v1/kubernetes/efficiency":                                 costfluent.CapabilityViewCosts,
 	}[r.URL.Path]
 	if need == "" {
 		// The Public API's answer to a path no operation serves; not_found would read as a missing object.
@@ -226,6 +233,35 @@ func (api *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(w, map[string]any{"links": twoPages(r), "data": data})
 	case "/v1/costs":
+		// The API reads a window by name or by its two dates, and refuses custom by name, a date
+		// beside a name, and a read with neither, each with 400 naming the field, in the API's words.
+		var field, reason string
+		switch named := q.Get("dateInterval"); {
+		case named == customInterval:
+			field, reason = "dateInterval", "dateInterval custom is not taken here; send startDate and endDate instead."
+		case named != "" && q.Has("startDate"):
+			field, reason = "startDate", "startDate and endDate are sent only without dateInterval."
+		case named != "" && q.Has("endDate"):
+			field, reason = "endDate", "startDate and endDate are sent only without dateInterval."
+		case named == "" && q.Get("startDate") == "":
+			field, reason = "startDate", "startDate is required unless dateInterval is sent."
+		case named == "" && q.Get("endDate") == "":
+			field, reason = "endDate", "endDate is required unless dateInterval is sent."
+		}
+		if field != "" {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"type": "about:blank", "title": "Validation Failed", "status": http.StatusBadRequest, "code": "validation_failed",
+				"retryable": false, "traceId": "trace-1",
+				"errors": []map[string]any{{"name": field, "reason": reason}},
+			})
+			return
+		}
+		var interval any
+		if named := q.Get("dateInterval"); named != "" {
+			interval = named
+		}
 		dims := map[string]string{"workspace": ws}
 		for _, g := range r.URL.Query()["groupBy"] {
 			dims[g] = "value-of-" + g
@@ -234,6 +270,7 @@ func (api *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"links": map[string]any{"self": "/v1/costs", "next": "/v1/costs?page=2"},
 			"data":  []map[string]any{{"date": "2026-10-01", "cost": "12.50000000", "currency": "USD", "dimensions": dims}},
 			"meta": map[string]any{"startDate": r.URL.Query().Get("startDate"), "endDate": r.URL.Query().Get("endDate"),
+				"dateInterval": interval, "timeZone": "UTC",
 				"granularity": "day", "totalRecords": 2, "totalCost": "25.00000000", "currency": "USD"},
 		})
 	case "/v1/cost-reports":
@@ -243,6 +280,18 @@ func (api *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/v1/cost-reports/" + reportID + "/data":
 		reply(w, map[string]any{"summary": map[string]any{"totalCost": "99.00000000", "currency": "USD", "measure": "cost"},
 			"series": []any{}, "breakdown": []map[string]any{{"keys": []string{ws}, "cost": "99.00000000", "percent": 100}}})
+	case "/v1/cost-reports/" + reportID + "/sql":
+		reply(w, map[string]any{"dialect": r.URL.Query().Get("dialect"),
+			"sql": "-- " + ws + "\nSELECT 1 FROM focus_costs", "unsupported": []any{}})
+	case "/v1/cost-reports/" + reportID + "/month-snapshots":
+		reply(w, map[string]any{"links": map[string]any{"self": r.URL.Path}, "data": []map[string]any{
+			{"month": "2026-11", "recordedAt": "2026-12-16T00:50:00Z", "total": "1000.00000000", "currency": "USD"}}})
+	case "/v1/cost-reports/" + reportID + "/month-snapshots/2026-11":
+		reply(w, map[string]any{"month": "2026-11", "recordedAt": "2026-12-16T00:50:00Z", "total": "1000.00000000",
+			"currency": "USD", "conversionNotes": []string{},
+			"rows":        []map[string]any{{"keys": []string{"recorded in " + ws}, "isOther": false, "cost": "1000.00000000"}},
+			"stillReread": []any{},
+			"movedBy":     map[string]any{"restated": []any{}, "rules": []any{}, "definitionChanged": true}})
 	case "/v1/annotations":
 		reply(w, map[string]any{"links": twoPages(r), "data": []map[string]any{
 			{"id": "ann_note", "date": "2026-10-20", "source": "manual", "text": "note in " + ws,
@@ -256,6 +305,19 @@ func (api *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				"startDate": "2026-01-01", "intervalCount": 1, "intervalUnit": "month", "status": "active", "state": "onTrack",
 				"currentSpend": "40.00000000", "budgetedToDate": "45.00000000",
 				"unconverted": []map[string]any{{"currency": "EUR", "amount": "12.34567890"}}, "historyFloor": "2026-04-06"}}})
+	case "/v1/budgets/bud_1/grid":
+		// The grid route names the budget alone and holds no workspace; the tool reads the
+		// workspace's list first, which refuses another workspace.
+		if q.Get("periods") != "2" {
+			problem(w, http.StatusBadRequest, "validation_failed", "Validation Error", "periods was not sent")
+			return
+		}
+		reply(w, map[string]any{"budgetId": "bud_1", "name": "budget", "currency": "USD",
+			"periods": []map[string]any{{"startDate": "2026-10-01", "endDate": "2026-10-31"}},
+			"rows": []map[string]any{
+				{"kind": "total", "cells": []map[string]any{{"budget": "100.00000000", "actual": "40.00000000", "delta": "-60.00000000", "spendAvailability": "computed"}}},
+				{"kind": "line", "value": "line in " + ownWS, "cells": []map[string]any{{"budget": "40.00000000"}}},
+			}})
 	case "/v1/anomalies":
 		var data []map[string]any
 		for _, id := range []string{ownWS, otherWS} {
@@ -279,6 +341,15 @@ func (api *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"status": "expiring", "providerStatus": "Active", "endsAt": "2026-11-15T00:00:00Z", "daysUntilExpiry": 21, "termYears": 1,
 			"paymentOption": "No Upfront", "hourlyCommitment": "0.25000000", "utilizationPercentage": 87.5, "unusedCost": "22.50000000",
 			"currency": "USD", "utilizationFrom": "2026-09-25", "utilizationTo": "2026-10-24", "lastReadAt": "2026-10-25T00:00:00Z"}}})
+	case "/v1/change-events":
+		reply(w, map[string]any{"links": twoPages(r), "data": []map[string]any{
+			{"kind": "deployment", "subject": "change in " + ws, "label": "production",
+				"url": "https://github.com/acme/shop/deployments", "occurredAt": "2026-10-20T14:30:00Z"},
+			{"kind": "commitmentStarted", "subject": "Production RIs", "label": "ReservedInstance", "occurredAt": "2026-10-12T00:00:00Z"}}})
+	case "/v1/events":
+		reply(w, map[string]any{"links": twoPages(r), "data": []map[string]any{{
+			"id": "evt_1", "type": "budget_alert", "occurredAt": "2026-11-20T12:00:00Z", "workspaceId": ws,
+			"data": map[string]any{"budget_id": "bud_1", "threshold_percent": 80}}}})
 	case "/v1/commitments/coverage":
 		figures := map[string]any{"provider": "aws-" + ws, "coveredOnDemandCost": "80.00000000", "eligibleOnDemandCost": "100.00000000",
 			"actualCost": "60.00000000", "usedCommitment": "60.00000000", "unusedCommitment": "5.00000000",
@@ -304,7 +375,7 @@ var enums = map[string]map[string][]string{
 	"/v1/savings-items": {
 		"tab":    {"toReview", "inProgress", "verified", "closed"},
 		"source": {"operator", "awsCostOptimizationHub", "azureAdvisor", "gcpRecommender", "curated", "billingAnalysis", "kubernetesAnalysis"},
-		"kind":   {"rightsizing", "idle", "generational", "storage", "commitmentPurchase", "extendedSupport", "pricingTier", "other"},
+		"kind":   {"rightsizing", "idle", "generational", "storage", "commitmentPurchase", "extendedSupport", "pricingTier", "dataTransfer", "other"},
 		"sort":   {"newest", "largestSaving"},
 	},
 	"/v1/commitments":           {"status": {"active", "expiring", "expired", "unknown"}},
@@ -364,11 +435,16 @@ func templated(path string) (string, []string) {
 var objects = map[string]string{
 	reportID: ownWS, "rpt_other": otherWS, "rpt_new": ownWS,
 	"bud_1": ownWS, "bud_other": otherWS,
-	"cal_1": ownWS, "cal_other": otherWS, "cal_new": ownWS,
+	"cal_1": ownWS, "cal_other": otherWS, "cal_new": ownWS, "cal_copy": ownWS,
+	"alrt_evt_1": ownWS, "alrt_evt_other": otherWS, markedFiring: ownWS,
 	"dsh_1": ownWS, "dsh_other": otherWS, "dsh_new": ownWS, "wdg_new": ownWS,
 	"anm_" + ownWS: ownWS, "anm_" + otherWS: otherWS,
 	"sav_1": ownWS, "sav_other": otherWS, closedFinding: ownWS,
 }
+
+// markedFiring is a cost alert firing already marked expected, which a second mark is refused
+// with the API's 409 conflict.
+const markedFiring = "alrt_evt_marked"
 
 // closedFinding is a savings finding already closed, whose status and owner every write is
 // refused with the API's 409 conflict.
@@ -434,8 +510,22 @@ var objectRoutes = map[string]objectRoute{
 	"PUT /v1/cost-alerts/{id}":         {[]costfluent.Capability{costfluent.CapabilityManageAlerts}, http.StatusOK, fakeAlert},
 	"POST /v1/cost-alerts/{id}/pause":  {[]costfluent.Capability{costfluent.CapabilityManageAlerts}, http.StatusNoContent, nil},
 	"POST /v1/cost-alerts/{id}/resume": {[]costfluent.Capability{costfluent.CapabilityManageAlerts}, http.StatusNoContent, nil},
-	"POST /v1/dashboards":              {[]costfluent.Capability{costfluent.CapabilityCreateDashboard}, http.StatusCreated, created("dsh_new")},
-	"GET /v1/dashboards/{id}":          {[]costfluent.Capability{costfluent.CapabilityViewDashboards}, http.StatusOK, fakeDashboard},
+	"POST /v1/cost-alerts/{id}/archive": {[]costfluent.Capability{costfluent.CapabilityManageAlerts}, http.StatusOK, func(ids []string, b map[string]any) any {
+		alert, _ := fakeAlert(ids, b).(map[string]any)
+		alert["archivedAt"] = "2026-12-01T10:00:00Z"
+		return alert
+	}},
+	"POST /v1/cost-alerts/{id}/restore":   {[]costfluent.Capability{costfluent.CapabilityManageAlerts}, http.StatusOK, fakeAlert},
+	"POST /v1/cost-alerts/{id}/duplicate": {[]costfluent.Capability{costfluent.CapabilityManageAlerts}, http.StatusCreated, created("cal_copy")},
+	"POST /v1/cost-alerts/{id}/test":      {[]costfluent.Capability{costfluent.CapabilityManageAlerts}, http.StatusNoContent, nil},
+	"POST /v1/cost-alerts/{id}/events/{id}/mark-expected": {[]costfluent.Capability{costfluent.CapabilityManageAlerts, costfluent.CapabilityUpdateCostReport},
+		http.StatusOK, func(ids []string, _ map[string]any) any {
+			return map[string]any{"event": map[string]any{"id": ids[1], "triggeredAt": "2026-11-20T07:30:00Z", "thresholdValue": "100.00000000",
+				"actualValue": "150.00000000", "status": "acknowledged", "acknowledgedAt": "2026-11-21T09:00:00Z"},
+				"reports": []map[string]any{{"id": reportID, "title": "EC2 spend"}}}
+		}},
+	"POST /v1/dashboards":     {[]costfluent.Capability{costfluent.CapabilityCreateDashboard}, http.StatusCreated, created("dsh_new")},
+	"GET /v1/dashboards/{id}": {[]costfluent.Capability{costfluent.CapabilityViewDashboards}, http.StatusOK, fakeDashboard},
 	"POST /v1/dashboards/{id}/widgets": {[]costfluent.Capability{costfluent.CapabilityViewCostReports, costfluent.CapabilityUpdateDashboard},
 		http.StatusCreated, created("wdg_new")},
 	"GET /v1/dashboards/{id}/widgets/{id}": {[]costfluent.Capability{costfluent.CapabilityViewDashboards}, http.StatusOK, func(ids []string, _ map[string]any) any {
@@ -446,6 +536,11 @@ var objectRoutes = map[string]objectRoute{
 	"POST /v1/savings-items/{id}/accept":    {[]costfluent.Capability{costfluent.CapabilityRespondToSavingsItem}, http.StatusNoContent, nil},
 	"POST /v1/savings-items/{id}/implement": {[]costfluent.Capability{costfluent.CapabilityRespondToSavingsItem}, http.StatusNoContent, nil},
 	"POST /v1/savings-items/{id}/reject":    {[]costfluent.Capability{costfluent.CapabilityRespondToSavingsItem}, http.StatusNoContent, nil},
+	"GET /v1/savings-items/{id}": {[]costfluent.Capability{costfluent.CapabilityViewSavingsItems}, http.StatusOK, func(ids []string, _ map[string]any) any {
+		return map[string]any{"id": ids[0], "title": "finding " + ids[0], "evidence": "CPU under 5% for 30 days", "estimatedMonthlySaving": "120.50000000",
+			"currency": "USD", "costBasis": "onDemand", "confidence": "high", "risk": "low", "effort": "low",
+			"status": "open", "source": "awsCostOptimizationHub", "createdAt": "2026-10-01T00:00:00Z"}
+	}},
 	"PUT /v1/savings-items/{id}/owner": {[]costfluent.Capability{costfluent.CapabilityManageSavingsItems}, http.StatusOK, func(ids []string, b map[string]any) any {
 		return map[string]any{"id": ids[0], "title": "finding " + ids[0], "evidence": "CPU under 5% for 30 days", "estimatedMonthlySaving": "120.50000000",
 			"currency": "USD", "costBasis": "onDemand", "owner": b["owner"], "confidence": "high", "risk": "low", "effort": "low",
@@ -490,6 +585,10 @@ func (api *fakeAPI) serveObject(w http.ResponseWriter, r *http.Request, tok toke
 			problem(w, http.StatusForbidden, "forbidden", "Authentication Error", "Workspace token cannot access other workspaces")
 			return
 		}
+	}
+	if r.Method != http.MethodGet && slices.Contains(ids, markedFiring) {
+		problem(w, http.StatusConflict, "conflict", "Conflict", "This firing is already marked expected.")
+		return
 	}
 	if r.Method != http.MethodGet && slices.Contains(ids, closedFinding) {
 		problem(w, http.StatusConflict, "conflict", "Conflict", "The finding is closed, so its status and owner cannot change")

@@ -22,8 +22,7 @@
     "mcp_config": {
       "command": "${__dirname}/server/darwin/costfluent-mcp",
       "env": {
-        "COSTFLUENT_API_TOKEN": "${user_config.api_token}",
-        "COSTFLUENT_BASE_URL": "${user_config.base_url}"
+        "COSTFLUENT_API_TOKEN": "${user_config.api_token}"
       },
       "platform_overrides": {
         "linux": {
@@ -42,13 +41,6 @@
       "description": "A Costfluent API token, best from the Read only preset under Settings, API tokens.",
       "sensitive": true,
       "required": true
-    },
-    "base_url": {
-      "type": "string",
-      "title": "API URL",
-      "description": "The Costfluent Public API to call. Keep the default unless Costfluent told you otherwise.",
-      "default": "https://api.costfluent.com",
-      "required": false
     }
   },
   "compatibility": {

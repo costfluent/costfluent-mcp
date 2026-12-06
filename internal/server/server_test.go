@@ -147,10 +147,19 @@ var toolCases = []toolCase{
 		map[string]any{"workspace_id": otherWS}},
 	{"get_cost_report_data", costfluent.CapabilityViewCosts, map[string]any{"cost_report_id": reportID}, `"keys":["ws_own"]`,
 		map[string]any{"cost_report_id": reportID, "workspace_id": otherWS}},
+	{"get_cost_report_sql", costfluent.CapabilityViewCosts, map[string]any{"cost_report_id": reportID, "dialect": "duckdb"}, `"dialect":"duckdb"`,
+		map[string]any{"cost_report_id": reportID, "dialect": "duckdb", "workspace_id": otherWS}},
+	{"get_cost_report_snapshots", costfluent.CapabilityViewCosts, map[string]any{"cost_report_id": reportID}, `"month":"2026-11"`,
+		map[string]any{"cost_report_id": reportID, "workspace_id": otherWS}},
 	{"list_annotations", costfluent.CapabilityViewCostReports, map[string]any{}, `"text":"note in ws_own"`,
 		map[string]any{"workspace_id": otherWS}},
+	{"list_change_events", costfluent.CapabilityViewCostReports, map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31"}, `"subject":"change in ws_own"`,
+		map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31", "workspace_id": otherWS}},
+	{"list_events", costfluent.CapabilityViewWorkspace, map[string]any{}, `"id":"evt_1"`, nil},
 	{"list_budgets", costfluent.CapabilityViewBudgets, map[string]any{}, `"name":"budget in ws_own"`,
 		map[string]any{"workspace_id": otherWS}},
+	{"get_budget_grid", costfluent.CapabilityViewBudgets, map[string]any{"budget_id": "bud_1", "periods": 2}, `"value":"line in ws_own"`,
+		map[string]any{"budget_id": "bud_1", "workspace_id": otherWS}},
 	{"list_anomalies", costfluent.CapabilityViewAnomalies, map[string]any{}, `"workspaceId":"ws_own"`, nil},
 	{"list_savings_items", costfluent.CapabilityViewSavingsItems, map[string]any{}, `"title":"finding in ws_own"`,
 		map[string]any{"workspace_id": otherWS}},
@@ -168,8 +177,9 @@ func TestEveryToolIsCovered(t *testing.T) {
 	for _, tc := range toolCases {
 		covered = append(covered, tc.name)
 	}
-	// The docs tools take no workspace and need no capability; docs_tools_test.go covers them.
-	covered = append(covered, docsTools...)
+	// The docs and skills tools take no workspace and need no capability; docs_tools_test.go and
+	// skills_tools_test.go cover them.
+	covered = append(covered, ungatedTools()...)
 	if !slices.Equal(all, covered) {
 		t.Fatalf("tools %v, cases %v: every tool needs an allowed, a denied and a cross-workspace case", all, covered)
 	}
@@ -183,7 +193,7 @@ func TestCatalogListsEveryToolWithItsCapability(t *testing.T) {
 	for _, wc := range writeCases {
 		want = append(want, CatalogEntry{Name: wc.name, Capability: wc.capability, Writes: true})
 	}
-	for _, name := range docsTools {
+	for _, name := range ungatedTools() {
 		want = append(want, CatalogEntry{Name: name, Capability: NoCapability})
 	}
 	if got := Catalog(); !slices.Equal(got, want) {
@@ -280,8 +290,10 @@ func TestAnOrganizationTokenNamesTheWorkspace(t *testing.T) {
 	cs := session(t, srv.URL, org)
 
 	for name, args := range map[string]map[string]any{
-		"list_cost_reports": {}, "list_budgets": {}, "get_cost_report_data": {"cost_report_id": reportID}, "list_annotations": {},
+		"list_cost_reports": {}, "list_budgets": {}, "get_cost_report_data": {"cost_report_id": reportID},
+		"get_cost_report_sql": {"cost_report_id": reportID, "dialect": "bigquery"}, "list_annotations": {},
 		"list_savings_items": {}, "list_commitments": {}, "get_commitment_coverage": {"start_date": "2026-10-01", "end_date": "2026-10-31"},
+		"list_change_events":        {"start_date": "2026-10-01", "end_date": "2026-10-31"},
 		"get_kubernetes_efficiency": {"start_date": "2026-10-01", "end_date": "2026-10-31", "level": "cluster"},
 	} {
 		res := call(t, cs, name, args)
@@ -289,7 +301,7 @@ func TestAnOrganizationTokenNamesTheWorkspace(t *testing.T) {
 			t.Errorf("%s without a workspace: %s, want a request for workspace_id", name, text(res))
 		}
 	}
-	for _, path := range []string{"/v1/budgets", "/v1/annotations", "/v1/savings-items", "/v1/commitments", "/v1/commitments/coverage", "/v1/kubernetes/efficiency"} {
+	for _, path := range []string{"/v1/budgets", "/v1/annotations", "/v1/change-events", "/v1/savings-items", "/v1/commitments", "/v1/commitments/coverage", "/v1/kubernetes/efficiency"} {
 		if n := api.requestCount(path); n != 0 {
 			t.Errorf("called %s %d times without a workspace", path, n)
 		}
@@ -343,6 +355,187 @@ func TestQueryCostsPassesItsQueryThrough(t *testing.T) {
 	call(t, cs, "query_costs", map[string]any{"start_date": "2026-09-01", "end_date": "2026-09-30"})
 	if got := api.lastQuery("/v1/costs").Get("limit"); got != "500" {
 		t.Errorf("default limit %q, want 500", got)
+	}
+}
+
+// A read over the organization's sample says so to the assistant, so it never reports sample cost as
+// the organization's own.
+func TestQueryCostsCarriesIncludesSampleData(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {capabilities: allCapabilities}})
+	cs := session(t, srv.URL, tokenSecret)
+	api.override = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/v1/costs" {
+			return false
+		}
+		reply(w, map[string]any{"links": map[string]any{"self": "/v1/costs"},
+			"data": []map[string]any{{"date": "2026-10-01", "cost": "10.00000000", "currency": "USD", "dimensions": map[string]string{}}},
+			"meta": map[string]any{"startDate": "2026-10-01", "endDate": "2026-10-31", "granularity": "day", "totalRecords": 1,
+				"totalCost": "10.00000000", "currency": "USD", "includesSampleData": true}})
+		return true
+	}
+
+	res := call(t, cs, "query_costs", map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31"})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	var out CostsResult
+	body, _ := json.Marshal(res.StructuredContent)
+	if err := json.Unmarshal(body, &out); err != nil || !out.Meta.IncludesSampleData {
+		t.Errorf("result %s (%v), want includesSampleData true", body, err)
+	}
+	if !strings.Contains(string(body), `"includesSampleData":true`) {
+		t.Errorf("result %s does not tell the assistant it holds sample data", body)
+	}
+}
+
+// Both cost tools hand the assistant the settled day the API answers, so it reads the days after it
+// as still arriving rather than as a drop, as the instructions tell it.
+func TestCostToolsCarryTheSettledDay(t *testing.T) {
+	t.Run("query_costs", func(t *testing.T) {
+		api, srv := newFakeAPI(t, map[string]token{tokenSecret: {capabilities: allCapabilities}})
+		cs := session(t, srv.URL, tokenSecret)
+		api.override = func(w http.ResponseWriter, r *http.Request) bool {
+			if r.URL.Path != "/v1/costs" {
+				return false
+			}
+			reply(w, map[string]any{"links": map[string]any{"self": "/v1/costs"},
+				"data": []map[string]any{{"date": "2026-10-01", "cost": "10.00000000", "currency": "USD", "dimensions": map[string]string{}}},
+				"meta": map[string]any{"startDate": "2026-10-01", "endDate": "2026-10-31", "granularity": "day", "totalRecords": 1,
+					"totalCost": "10.00000000", "currency": "USD", "dataThrough": "2026-10-30", "settledThrough": "2026-10-29"}})
+			return true
+		}
+
+		res := call(t, cs, "query_costs", map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31"})
+		if res.IsError {
+			t.Fatal(text(res))
+		}
+		var out CostsResult
+		decode(t, res, &out)
+		if out.Meta.SettledThrough == nil || *out.Meta.SettledThrough != "2026-10-29" {
+			t.Errorf("meta %+v, want settledThrough 2026-10-29", out.Meta)
+		}
+	})
+
+	t.Run("get_cost_report_data", func(t *testing.T) {
+		settled := "2026-10-29"
+		got, _, structured, _ := serveReport(t, costfluent.CostReportData{
+			StartDate: "2026-10-01", EndDate: "2026-10-31", SettledThrough: &settled})
+		if got.SettledThrough == nil || *got.SettledThrough != settled {
+			t.Errorf("result %s, want settledThrough %s", structured, settled)
+		}
+		if !strings.Contains(structured, `"settledThrough":"2026-10-29"`) {
+			t.Errorf("result %s does not name the settled day", structured)
+		}
+	})
+}
+
+// A named window goes to the API by name and alone; custom goes as the two dates the API takes for it.
+func TestQueryCostsSendsANamedRangeByName(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+	cs := session(t, srv.URL, tokenSecret)
+
+	res := call(t, cs, "query_costs", map[string]any{"date_interval": "lastMonth"})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	q := api.lastQuery("/v1/costs")
+	if q.Get("dateInterval") != "lastMonth" || q.Has("startDate") || q.Has("endDate") {
+		t.Errorf("query %v, want dateInterval=lastMonth and no dates", q)
+	}
+	var out CostsResult
+	body, _ := json.Marshal(res.StructuredContent)
+	if err := json.Unmarshal(body, &out); err != nil || out.Meta.DateInterval == nil || *out.Meta.DateInterval != "lastMonth" || out.Meta.TimeZone != "UTC" {
+		t.Errorf("result %s (%v)", body, err)
+	}
+
+	res = call(t, cs, "query_costs", map[string]any{"date_interval": "custom", "start_date": "2026-09-01", "end_date": "2026-09-30"})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	q = api.lastQuery("/v1/costs")
+	if q.Has("dateInterval") || q.Get("startDate") != "2026-09-01" || q.Get("endDate") != "2026-09-30" {
+		t.Errorf("query %v, want the custom window as its dates alone", q)
+	}
+}
+
+// Without a window the tool does not guess one: the API's refusal, naming startDate, reaches the
+// assistant as it was sent.
+func TestQueryCostsWithoutAWindowPassesTheAPIsRefusalThrough(t *testing.T) {
+	_, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+	cs := session(t, srv.URL, tokenSecret)
+
+	ae := refusal(t, call(t, cs, "query_costs", map[string]any{"granularity": "month"}))
+	if ae.Status != http.StatusBadRequest || ae.Code != "validation_failed" || len(ae.Errors) != 1 || ae.Errors[0].Name != "startDate" {
+		t.Errorf("refusal %+v, want the API's 400 naming startDate", ae)
+	}
+}
+
+// A named range takes no dates, and custom is sent as its dates alone: the API refuses either with
+// 400 naming the field, and the refusal reaches the assistant as it was sent.
+func TestQueryCostsPassesTheAPIsRefusalOfDatesBesideANamedRangeThrough(t *testing.T) {
+	_, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+	cs := session(t, srv.URL, tokenSecret)
+
+	ae := refusal(t, call(t, cs, "query_costs", map[string]any{"date_interval": "lastMonth", "start_date": "2026-09-01"}))
+	if ae.Status != http.StatusBadRequest || ae.Code != "validation_failed" || len(ae.Errors) != 1 ||
+		ae.Errors[0].Name != "startDate" || !strings.Contains(ae.Errors[0].Reason, "only without dateInterval") {
+		t.Errorf("refusal %+v, want the API's 400 naming startDate", ae)
+	}
+
+	tools, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var desc string
+	for _, tool := range tools.Tools {
+		if tool.Name == "query_costs" {
+			desc = tool.Description
+		}
+	}
+	if !strings.Contains(desc, "A named range takes no start_date or end_date.") {
+		t.Errorf("query_costs' description %q does not say a named range takes no dates", desc)
+	}
+}
+
+// custom without both dates is refused by the tool, naming the two arguments it needs, rather than
+// sent as no window, which the API would refuse in terms of a dateInterval the assistant never sent.
+func TestQueryCostsRefusesCustomWithoutBothDates(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+	cs := session(t, srv.URL, tokenSecret)
+
+	for _, args := range []map[string]any{
+		{"date_interval": "custom"},
+		{"date_interval": "custom", "start_date": "2026-09-01"},
+		{"date_interval": "custom", "end_date": "2026-09-30"},
+	} {
+		res := call(t, cs, "query_costs", args)
+		if !res.IsError || !strings.Contains(text(res), "start_date") || !strings.Contains(text(res), "end_date") ||
+			strings.Contains(text(res), "dateInterval") {
+			t.Errorf("%v: IsError %v, %q; want the tool's refusal naming start_date and end_date", args, res.IsError, text(res))
+		}
+	}
+	if n := api.requestCount("/v1/costs"); n != 0 {
+		t.Errorf("sent %d reads for a window the tool refuses", n)
+	}
+}
+
+// A named range resolves again on every call, so a later page asked by number after midnight would
+// read the window a day on; the tool sends the assistant to the dates the first page answered.
+func TestQueryCostsRefusesALaterPageOfANamedRange(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+	cs := session(t, srv.URL, tokenSecret)
+
+	res := call(t, cs, "query_costs", map[string]any{"date_interval": "last7Days", "page": 2})
+	if !res.IsError || !strings.Contains(text(res), "custom") || !strings.Contains(text(res), "meta") {
+		t.Errorf("IsError %v, %q; want the tool's refusal sending page 2 to custom with meta's dates", res.IsError, text(res))
+	}
+	if n := api.requestCount("/v1/costs"); n != 0 {
+		t.Errorf("sent %d reads for a later page of a named range", n)
+	}
+
+	res = call(t, cs, "query_costs", map[string]any{"date_interval": "custom", "start_date": "2026-09-01", "end_date": "2026-09-30", "page": 2})
+	if res.IsError {
+		t.Errorf("a later page of a custom range: %q; want it read", text(res))
 	}
 }
 
@@ -1070,8 +1263,8 @@ func TestListSavingsItemsNeedsViewSavingsItems(t *testing.T) {
 		t.Errorf("a token without viewSavingsItems sent %d requests for the queue", n)
 	}
 
-	// The docs tools come with any gated tool; tools/list names tools in alphabetical order.
-	if names := listed(t, session(t, srv.URL, savings)); !slices.Equal(names, []string{"get_doc_page", "list_savings_items", "search_docs"}) {
+	// The docs and skills tools come with any gated tool; tools/list names tools in alphabetical order.
+	if names := listed(t, session(t, srv.URL, savings)); !slices.Equal(names, []string{"get_doc_page", "get_skill", "list_savings_items", "list_skills", "search_docs"}) {
 		t.Errorf("a token with only viewSavingsItems is served %v", names)
 	}
 }
@@ -1117,10 +1310,65 @@ func TestListCostReportsNamesTheDefaultReportAndAsksForEveryFolder(t *testing.T)
 	}
 }
 
+// A list tool given the ID of one of its rows reads that object through its get endpoint and answers
+// a page of that one row, so no get tool repeats the list; an ID the API does not find is its 404, and
+// another workspace's its 403, passed through.
+func TestAListToolGivenAnIDReadsThatOneRow(t *testing.T) {
+	for _, c := range []struct {
+		tool, arg, list, id, other string
+		rows                       string // the key the rows travel under
+	}{
+		{"list_cost_reports", "cost_report_id", "/v1/cost-reports", reportID, "rpt_other", "reports"},
+		{"list_savings_items", "savings_item_id", "/v1/savings-items", "sav_1", "sav_other", "items"},
+	} {
+		t.Run(c.tool, func(t *testing.T) {
+			api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+			cs := session(t, srv.URL, tokenSecret)
+
+			res := call(t, cs, c.tool, map[string]any{c.arg: c.id, "page": 2})
+			var out map[string]json.RawMessage
+			decode(t, res, &out)
+			var rows []struct {
+				ID string `json:"id"`
+			}
+			if err := json.Unmarshal(out[c.rows], &rows); err != nil || len(rows) != 1 || rows[0].ID != c.id {
+				t.Fatalf("%s: %s, want the one row %s", c.rows, out[c.rows], c.id)
+			}
+			if _, next := out["next_page"]; next {
+				t.Errorf("a page of one row names a next page: %v", out)
+			}
+			sent(t, api.lastQuery(c.list+"/"+c.id), map[string]string{"workspaceId": ownWS})
+			if n := api.requestCount(c.list); n != 0 {
+				t.Errorf("read the listing %d times beside the object", n)
+			}
+
+			missing := strings.SplitN(c.id, "_", 2)[0] + "_missing"
+			ae := refusal(t, call(t, cs, c.tool, map[string]any{c.arg: missing}))
+			if ae.Status != http.StatusNotFound || ae.Code != "not_found" || !strings.Contains(ae.Detail, missing) {
+				t.Errorf("an unknown ID: refusal %+v, want the API's 404", ae)
+			}
+			ae = refusal(t, call(t, cs, c.tool, map[string]any{c.arg: c.other}))
+			if ae.Status != http.StatusForbidden || ae.Code != "forbidden" {
+				t.Errorf("another workspace's ID: refusal %+v, want the API's 403", ae)
+			}
+		})
+		t.Run(c.tool+" in a named workspace", func(t *testing.T) {
+			api, srv := newFakeAPI(t, map[string]token{tokenSecret: {capabilities: allCapabilities}})
+			cs := session(t, srv.URL, tokenSecret)
+
+			res := call(t, cs, c.tool, map[string]any{c.arg: c.other, "workspace_id": otherWS})
+			if res.IsError {
+				t.Fatal(text(res))
+			}
+			sent(t, api.lastQuery(c.list+"/"+c.other), map[string]string{"workspaceId": otherWS})
+		})
+	}
+}
+
 // Every list tool, and query_costs, reads one page a call and names the next: a tool that walks
 // every page holds a workspace's whole listing at once, which the hosted server holds in a container
 // every organization shares. A list tool missing from the table fails the sweep, so the next one
-// joins it.
+// joins it; list_skills reads the skills built into the server, no API listing.
 func TestEveryListToolReadsOnePagePerCall(t *testing.T) {
 	tools := map[string]struct {
 		path string
@@ -1129,6 +1377,8 @@ func TestEveryListToolReadsOnePagePerCall(t *testing.T) {
 		"list_workspaces":    {"/v1/workspaces", map[string]any{}},
 		"list_cost_reports":  {"/v1/cost-reports", map[string]any{}},
 		"list_annotations":   {"/v1/annotations", map[string]any{}},
+		"list_change_events": {"/v1/change-events", map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31"}},
+		"list_events":        {"/v1/events", map[string]any{}},
 		"list_budgets":       {"/v1/budgets", map[string]any{}},
 		"list_anomalies":     {"/v1/anomalies", map[string]any{}},
 		"list_savings_items": {"/v1/savings-items", map[string]any{}},
@@ -1138,7 +1388,7 @@ func TestEveryListToolReadsOnePagePerCall(t *testing.T) {
 	registered := map[string]bool{}
 	for _, e := range Catalog() {
 		registered[e.Name] = true
-		if _, swept := tools[e.Name]; strings.HasPrefix(e.Name, "list_") && !swept {
+		if _, swept := tools[e.Name]; strings.HasPrefix(e.Name, "list_") && !swept && !slices.Contains(skillsTools, e.Name) {
 			t.Errorf("%s is a list tool the sweep does not call: add it with the path it reads", e.Name)
 		}
 	}
@@ -1482,6 +1732,9 @@ func TestTheAssistantIsToldTenantTextIsData(t *testing.T) {
 			if !strings.Contains(instructions, marker) || !strings.Contains(instructions, "tag keys and values") {
 				t.Errorf("the instructions do not mark tenant text as data: %q", instructions)
 			}
+			if !strings.Contains(instructions, "settledThrough") {
+				t.Errorf("the instructions do not say the days after settledThrough are still arriving: %q", instructions)
+			}
 			if !strings.Contains(instructions, "reads and changes nothing") {
 				t.Errorf("a server serving no write tool does not say so: %q", instructions)
 			}
@@ -1493,8 +1746,8 @@ func TestTheAssistantIsToldTenantTextIsData(t *testing.T) {
 				t.Fatal("no tools listed")
 			}
 			for _, tool := range res.Tools {
-				// The docs tools return Costfluent's own documentation, which no customer writes.
-				if !strings.Contains(tool.Description, marker) && !slices.Contains(docsTools, tool.Name) {
+				// The docs and skills tools return Costfluent's own text, which no customer writes.
+				if !strings.Contains(tool.Description, marker) && !slices.Contains(ungatedTools(), tool.Name) {
 					t.Errorf("%s's description does not mark its names and tag values as data", tool.Name)
 				}
 				if a := tool.Annotations; a == nil || a.OpenWorldHint == nil || !*a.OpenWorldHint || !a.ReadOnlyHint {
@@ -1952,5 +2205,95 @@ func TestGetCostReportDataKeepsTheNamesOfItsGroups(t *testing.T) {
 					got.ResourceNames, got.AccountNames, got.ClusterNames, sent.ResourceNames, sent.AccountNames, sent.ClusterNames)
 			}
 		})
+	}
+}
+
+// list_annotations passes its search to the API: the text once, and each source, category and tag
+// as its own repeated parameter.
+func TestListAnnotationsSendsItsSearch(t *testing.T) {
+	const org = "cfk_org_token"
+	api, srv := newFakeAPI(t, map[string]token{org: {capabilities: allCapabilities}})
+	cs := session(t, srv.URL, org)
+
+	res := call(t, cs, "list_annotations", map[string]any{"workspace_id": ownWS, "text": "deploy",
+		"sources": []string{"manual", "budgetAlert"}, "categories": []string{"technical"}, "tags": []string{"release", "env:prod"}})
+	if res.IsError {
+		t.Fatalf("refused: %s", text(res))
+	}
+	q := api.lastQuery("/v1/annotations")
+	if q.Get("text") != "deploy" || !slices.Equal(q["sources"], []string{"manual", "budgetAlert"}) ||
+		!slices.Equal(q["categories"], []string{"technical"}) || !slices.Equal(q["tags"], []string{"release", "env:prod"}) {
+		t.Fatalf("sent %v", q)
+	}
+}
+
+// list_events sends its filters and window as the Public API takes them, and refuses an instant it
+// cannot read before calling it.
+func TestListEventsSendsItsFiltersAndRefusesAnInstantItCannotRead(t *testing.T) {
+	const org = "cfk_org_token"
+	api, srv := newFakeAPI(t, map[string]token{org: {capabilities: allCapabilities}})
+	cs := session(t, srv.URL, org)
+
+	res := call(t, cs, "list_events", map[string]any{
+		"type": "budget_alert", "in_workspace_id": ownWS, "from": "2026-11-01T00:00:00Z", "to": "2026-11-21T01:00:00+01:00"})
+	if res.IsError {
+		t.Fatalf("refused: %s", text(res))
+	}
+	q := api.lastQuery("/v1/events")
+	if q.Get("type") != "budget_alert" || q.Get("workspaceId") != ownWS || q.Get("from") != "2026-11-01T00:00:00Z" ||
+		q.Get("to") != "2026-11-21T00:00:00Z" {
+		t.Fatalf("sent %v", q)
+	}
+	if out := text(res); !strings.Contains(out, `"budget_id":"bud_1"`) {
+		t.Fatalf("answered %s", out)
+	}
+
+	calls := api.requestCount("/v1/events")
+	bad := call(t, cs, "list_events", map[string]any{"from": "yesterday"})
+	if !bad.IsError || !strings.Contains(text(bad), "from must be an RFC 3339 instant") {
+		t.Fatalf("an unreadable from answered %s", text(bad))
+	}
+	if api.requestCount("/v1/events") != calls {
+		t.Fatal("called the API with an unreadable from")
+	}
+}
+
+// list_change_events reads its range and answers a commitment's event without a link.
+func TestListChangeEventsSendsItsRangeAndAnswersACommitmentWithoutALink(t *testing.T) {
+	const org = "cfk_org_token"
+	api, srv := newFakeAPI(t, map[string]token{org: {capabilities: allCapabilities}})
+	cs := session(t, srv.URL, org)
+
+	res := call(t, cs, "list_change_events", map[string]any{"workspace_id": ownWS, "start_date": "2026-10-01", "end_date": "2026-10-31"})
+	if res.IsError {
+		t.Fatalf("refused: %s", text(res))
+	}
+	q := api.lastQuery("/v1/change-events")
+	if q.Get("startDate") != "2026-10-01" || q.Get("endDate") != "2026-10-31" || q.Get("workspaceId") != ownWS {
+		t.Fatalf("sent %v", q)
+	}
+	if out := text(res); !strings.Contains(out, `"kind":"commitmentStarted"`) || strings.Contains(out, `"subject":"Production RIs","label":"ReservedInstance","url"`) {
+		t.Fatalf("answered %s", out)
+	}
+	missing := call(t, cs, "list_change_events", map[string]any{"workspace_id": ownWS, "start_date": "2026-10-01"})
+	if !missing.IsError {
+		t.Fatalf("listed without an end date: %s", text(missing))
+	}
+}
+
+// One month asked for is read with what moved it; the list is not.
+func TestGetCostReportSnapshotsReadsOneMonthWithWhatMovedIt(t *testing.T) {
+	_, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+	cs := session(t, srv.URL, tokenSecret)
+
+	res := call(t, cs, "get_cost_report_snapshots", map[string]any{"cost_report_id": reportID, "month": "2026-11"})
+	var got CostReportSnapshots
+	decode(t, res, &got)
+	if got.Snapshot == nil || got.Snapshot.Month != "2026-11" || len(got.Snapshot.Rows) != 1 ||
+		got.Snapshot.Rows[0].Keys[0] != "recorded in ws_own" || !got.Snapshot.MovedBy.DefinitionChanged {
+		t.Fatalf("read %+v, want November with its row and its edited definition", got.Snapshot)
+	}
+	if got.Months != nil {
+		t.Errorf("one month also listed the months: %+v", got.Months)
 	}
 }

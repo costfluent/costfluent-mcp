@@ -108,19 +108,22 @@ func smokeCLI(t *testing.T, token, baseURL string) {
 	}
 	end := time.Now().UTC()
 	window := []string{"--start-date", end.AddDate(0, 0, -7).Format(time.DateOnly), "--end-date", end.Format(time.DateOnly)}
-	reportID := ""
+	reportID, budgetID := "", ""
 	for _, cmd := range commands {
 		if cmd.writes {
 			continue // a Read only token is refused every write; the server's write smoke makes them
 		}
 		args := []string{cmd.name}
 		switch cmd.name {
-		case "list-workspaces", "get-cost-report-data", "search-docs", "get-doc-page":
-			continue // called above, and below with a report list-cost-reports names, and with the docs
-		case "query-costs", "get-commitment-coverage":
+		case "list-workspaces", "get-cost-report-data", "get-cost-report-sql", "get-cost-report-snapshots", "search-docs", "get-doc-page",
+			"get-budget-grid":
+			continue // called above, and below with a report list-cost-reports or a budget list-budgets names, and with the docs
+		case "query-costs", "get-commitment-coverage", "list-change-events":
 			args = append(args, window...)
 		case "get-kubernetes-efficiency":
 			args = append(append(args, window...), "--level", "cluster")
+		case "get-skill":
+			args = append(args, "--skill", "recipes", "--file", "references/weekly-services-pulse.md")
 		}
 		if takesFlag(cmd, "workspace-id") {
 			args = append(args, "--workspace-id", workspace)
@@ -136,11 +139,32 @@ func smokeCLI(t *testing.T, token, baseURL string) {
 				reportID = reports.Reports[0].ID
 			}
 		}
+		if cmd.name == "list-budgets" {
+			var budgets struct {
+				Items []struct {
+					ID      string `json:"id"`
+					Measure string `json:"measure"`
+				} `json:"items"`
+			}
+			if json.Unmarshal([]byte(out), &budgets) == nil {
+				for _, b := range budgets.Items {
+					if b.Measure == "cost" && budgetID == "" {
+						budgetID = b.ID
+					}
+				}
+			}
+		}
+	}
+	// A workspace may hold no cost budget, which has a grid; get-budget-grid then waits for one.
+	if budgetID != "" {
+		cliRun("get-budget-grid", "--budget-id", budgetID, "--periods", "2", "--workspace-id", workspace)
 	}
 	if reportID == "" {
 		t.Fatal("list-cost-reports named no report, so get-cost-report-data was never called; smoke with a token whose first workspace holds a saved report")
 	}
 	cliRun("get-cost-report-data", "--cost-report-id", reportID, "--workspace-id", workspace)
+	cliRun("get-cost-report-snapshots", "--cost-report-id", reportID, "--workspace-id", workspace)
+	cliRun("get-cost-report-sql", "--cost-report-id", reportID, "--dialect", "duckdb", "--workspace-id", workspace)
 
 	// The docs commands need no token; COSTFLUENT_MCP_SMOKE_DOCS=skip leaves them out, as stack CI does.
 	if os.Getenv("COSTFLUENT_MCP_SMOKE_DOCS") == "skip" {

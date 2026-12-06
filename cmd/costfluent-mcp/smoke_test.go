@@ -34,7 +34,8 @@ const (
 // calls every tool its token is served once. It fails when the token is not served every read tool
 // the server declares (a Read only token is meant to reach them all), when it is served a write
 // tool (a Read only token carries no write capability), when a tool refuses, or when
-// list_cost_reports names no report, which would leave get_cost_report_data uncalled.
+// list_cost_reports names no report or list_budgets no budget, which would leave the tools that
+// read one uncalled.
 func TestSmokeAgainstADeployedAPI(t *testing.T) {
 	token := os.Getenv(smokeTokenEnv)
 	if token == "" {
@@ -58,25 +59,28 @@ func TestSmokeAgainstADeployedAPI(t *testing.T) {
 	workspace := smokeWorkspace(ctx, t, cs, tools.Tools)
 	end := time.Now().UTC()
 	window := map[string]any{"start_date": end.AddDate(0, 0, -7).Format(time.DateOnly), "end_date": end.Format(time.DateOnly)}
-	var reportID string
+	var reportID, budgetID string
 	for _, tool := range tools.Tools {
 		args := map[string]any{}
 		switch tool.Name {
 		case "list_workspaces":
 			continue // called above
-		case "query_costs", "get_commitment_coverage":
+		case "query_costs", "get_commitment_coverage", "list_change_events":
 			maps.Copy(args, window)
 		case "get_kubernetes_efficiency":
 			maps.Copy(args, window)
 			args["level"] = "cluster"
-		case "get_cost_report_data", "search_docs", "get_doc_page":
-			continue // called below with a report list_cost_reports names, and with the docs
+		case "get_cost_report_data", "get_cost_report_sql", "get_cost_report_snapshots", "get_budget_grid", "search_docs", "get_doc_page":
+			continue // called below with a report list_cost_reports names, a budget list_budgets names, and with the docs
+		case "get_skill":
+			args["skill"], args["file"] = "recipes", "references/weekly-services-pulse.md"
 		}
 		if workspace != "" && takes(tool, "workspace_id") {
 			args["workspace_id"] = workspace
 		}
 		text := smokeCall(ctx, t, cs, tool.Name, args)
-		if tool.Name == "list_cost_reports" {
+		switch tool.Name {
+		case "list_cost_reports":
 			var out struct {
 				Reports []struct {
 					ID string `json:"id"`
@@ -85,16 +89,36 @@ func TestSmokeAgainstADeployedAPI(t *testing.T) {
 			if json.Unmarshal([]byte(text), &out) == nil && len(out.Reports) > 0 {
 				reportID = out.Reports[0].ID
 			}
+		case "list_budgets":
+			var out struct {
+				Items []struct {
+					ID string `json:"id"`
+				} `json:"items"`
+			}
+			if json.Unmarshal([]byte(text), &out) == nil && len(out.Items) > 0 {
+				budgetID = out.Items[0].ID
+			}
 		}
 	}
 	if reportID == "" {
 		t.Fatal("list_cost_reports named no report, so get_cost_report_data was never called; smoke with a token whose workspaces hold saved reports")
+	}
+	if budgetID == "" {
+		t.Fatal("list_budgets named no budget, so get_budget_grid was never called; smoke with a token whose workspaces hold a budget")
 	}
 	args := map[string]any{"cost_report_id": reportID}
 	if workspace != "" {
 		args["workspace_id"] = workspace
 	}
 	smokeCall(ctx, t, cs, "get_cost_report_data", args)
+	smokeCall(ctx, t, cs, "get_cost_report_snapshots", args)
+	args["dialect"] = "duckdb"
+	smokeCall(ctx, t, cs, "get_cost_report_sql", args)
+	args = map[string]any{"budget_id": budgetID}
+	if workspace != "" {
+		args["workspace_id"] = workspace
+	}
+	smokeCall(ctx, t, cs, "get_budget_grid", args)
 	smokeDocs(t, func(name string, args map[string]any) string { return smokeCall(ctx, t, cs, name, args) })
 	if strings.Contains(stderr.String(), token) {
 		t.Error("the server logged its token")

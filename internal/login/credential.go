@@ -93,16 +93,35 @@ type Session struct {
 // AccessToken returns an access token for resource: the stored one while it lives, else a fresh
 // one, whose rotated refresh token is kept before the access token is returned, because the old
 // one is spent the moment the server answers. Caching the access token for its hour, rather than
-// refreshing on every run, keeps two commands run at once from racing to spend one refresh token,
-// which the server answers by ending the sign-in once its grace has passed.
+// refreshing on every run, keeps most runs from refreshing at all; the refresh itself runs under an
+// exclusive lock beside the sign-in file, and reads the sign-in again once it holds it, so of two
+// processes that find the token expired, such as the MCP server and a costfluent command, one
+// refreshes and the other takes what it kept. Spending one refresh token twice ends the sign-in at
+// the server once its grace has passed.
 func (s *Session) AccessToken(ctx context.Context, resource string) (string, error) {
 	cred, store, err := s.Stores.Load(ctx, resource)
 	if err != nil {
 		return "", err
 	}
 	now := s.Now()
-	if cred.AccessToken != "" && now.Add(expirySkew).Before(cred.ExpiresAt) {
+	if live(cred, now) {
 		return cred.AccessToken, nil
+	}
+	if path := s.lockPath(); path != "" {
+		unlock, err := lockFile(ctx, path)
+		if err != nil {
+			return "", err
+		}
+		defer unlock()
+		if cred, store, err = s.Stores.Load(ctx, resource); err != nil {
+			return "", err
+		}
+		// The wait may have been long: the token another process kept is judged, and a refresh
+		// dated, by the time the lock was taken.
+		now = s.Now()
+		if live(cred, now) {
+			return cred.AccessToken, nil
+		}
 	}
 	next, err := Refresh(ctx, s.HTTP, cred, now)
 	if err != nil {
@@ -112,4 +131,18 @@ func (s *Session) AccessToken(ctx context.Context, resource string) (string, err
 		return "", fmt.Errorf("keeping the refreshed sign-in in %s: %w; the previous one is spent, so sign in again", store.Where(), err)
 	}
 	return next.AccessToken, nil
+}
+
+// live reports whether cred's access token outlives the expiry skew from now.
+func live(cred *Credential, now time.Time) bool {
+	return cred.AccessToken != "" && now.Add(expirySkew).Before(cred.ExpiresAt)
+}
+
+// lockPath is the lock file beside the sign-in file, empty for stores with no file, as on a machine
+// without a configuration directory, where a refresh runs unlocked.
+func (s *Session) lockPath() string {
+	if file, ok := s.Stores.File.(FileStore); ok && file.Path != "" {
+		return file.Path + lockSuffix
+	}
+	return ""
 }

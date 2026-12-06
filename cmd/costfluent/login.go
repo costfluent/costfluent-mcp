@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -52,16 +51,7 @@ type signIn struct {
 // the configuration directory, the system's clock and browser. A variable so the tests that run
 // main as a child process keep the developer's own sign-in out of it.
 var newSignIn = func(getenv func(string) string) *signIn {
-	// A machine without a configuration directory leaves the path empty; the file store then says so.
-	path, _ := login.FilePath(getenv, os.UserConfigDir)
-	return &signIn{
-		session: &login.Session{
-			Stores: &login.Stores{Keyring: login.KeyringStore{Keyring: login.SystemKeyring{}}, File: login.FileStore{Path: path}},
-			HTTP:   login.NewHTTPClient(),
-			Now:    time.Now,
-		},
-		openBrowser: openBrowser,
-	}
+	return &signIn{session: login.NewSession(getenv), openBrowser: openBrowser}
 }
 
 // errNoSignIn is a cli built without a sign-in, as the tests that need none build it.
@@ -95,16 +85,8 @@ func (c *cli) credentials(ctx context.Context) (token, baseURL string, err error
 	}
 	token, err = c.signIn.session.AccessToken(ctx, baseURL)
 	switch {
-	case errors.Is(err, login.ErrNotSignedIn):
-		msg := fmt.Sprintf("%s is not set and you are not signed in to %s: run costfluent login, or create an API token under "+
-			"Settings, API tokens, and set it in the environment the command runs in", config.EnvAPIToken, baseURL)
-		// A credential store that could not be read says why, after the not signed in it wraps.
-		if detail, ok := strings.CutPrefix(err.Error(), login.ErrNotSignedIn.Error()+" "); ok {
-			msg += " " + detail
-		}
-		return "", "", errors.New(msg)
-	case errors.Is(err, login.ErrRefused):
-		return "", "", fmt.Errorf("%w; run costfluent login to sign in again", err)
+	case errors.Is(err, login.ErrNotSignedIn), errors.Is(err, login.ErrRefused):
+		return "", "", login.SignInError(err, baseURL)
 	case err != nil:
 		return "", "", &callError{err: err}
 	}

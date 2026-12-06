@@ -5,8 +5,45 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"slices"
 	"testing"
 )
+
+// contractEnum is the values the contract's schema name takes, its enum and its extensible enum.
+func contractEnum(t *testing.T, name string) []string {
+	t.Helper()
+	raw, err := os.ReadFile("../costfluent/testdata/public.v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var contract struct {
+		Components struct {
+			Schemas map[string]struct {
+				Enum       []string `json:"enum"`
+				Extensible []string `json:"x-extensible-enum"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(raw, &contract); err != nil {
+		t.Fatal(err)
+	}
+	schema, ok := contract.Components.Schemas[name]
+	if !ok {
+		t.Fatalf("the contract has no schema %s", name)
+	}
+	return append(schema.Enum, schema.Extensible...)
+}
+
+// The windows date_interval lists are the ones a cost report and a dashboard take: a name the
+// contract adds is one no assistant asks for until the list has it, and a name it drops is one the
+// API refuses.
+func TestDateIntervalsAreTheContractsDateInterval(t *testing.T) {
+	want := slices.Sorted(slices.Values(contractEnum(t, "DateInterval")))
+	got := slices.Sorted(slices.Values(append(slices.Clone(dateIntervals), customInterval)))
+	if !slices.Equal(got, want) {
+		t.Errorf("dateIntervals and custom are %v, the contract's DateInterval %v", got, want)
+	}
+}
 
 // An input whose description lists the values the API takes is all an assistant knows of them, so
 // a value the contract adds and the description leaves out is one no assistant asks for. Each row is
@@ -32,15 +69,18 @@ func TestInputDescriptionsListEveryValueTheContractTakes(t *testing.T) {
 		input  any
 		field  string
 		schema string
+		// omitted maps a declared value the description leaves out on purpose to why.
+		omitted map[string]string
 	}{
-		{ListSavingsItemsInput{}, "Tab", "SavingsQueueTab"},
-		{ListSavingsItemsInput{}, "Source", "SavingsItemSource"},
-		{ListSavingsItemsInput{}, "Kind", "SavingsItemKind"},
-		{ListSavingsItemsInput{}, "Sort", "SavingsQueueSort"},
-		{ListCommitmentsInput{}, "Status", "CommitmentExpiryStatus"},
-		{KubernetesEfficiencyInput{}, "Level", "KubernetesEfficiencyLevel"},
-		{QueryCostsInput{}, "Granularity", "DateBin"},
-		{QueryCostsInput{}, "Measure", "CostMeasure"},
+		{ListSavingsItemsInput{}, "Tab", "SavingsQueueTab", nil},
+		{ListSavingsItemsInput{}, "Source", "SavingsItemSource", nil},
+		{ListSavingsItemsInput{}, "Kind", "SavingsItemKind", nil},
+		{ListSavingsItemsInput{}, "Sort", "SavingsQueueSort", nil},
+		{ListCommitmentsInput{}, "Status", "CommitmentExpiryStatus", nil},
+		{KubernetesEfficiencyInput{}, "Level", "KubernetesEfficiencyLevel", nil},
+		{QueryCostsInput{}, "Granularity", "DateBin", nil},
+		{QueryCostsInput{}, "Measure", "CostMeasure",
+			map[string]string{"normalizedUsage": "the API refuses it until a release that reads it is on prod"}},
 	} {
 		schema, ok := contract.Components.Schemas[c.schema]
 		if !ok {
@@ -58,7 +98,19 @@ func TestInputDescriptionsListEveryValueTheContractTakes(t *testing.T) {
 			continue
 		}
 		description := field.Tag.Get("jsonschema")
+		for value, reason := range c.omitted {
+			if !slices.Contains(values, value) {
+				t.Errorf("the contract's %s no longer declares %q, which %T.%s leaves out because %s; remove the omission",
+					c.schema, value, c.input, c.field, reason)
+			}
+			if regexp.MustCompile(`\b` + regexp.QuoteMeta(value) + `\b`).MatchString(description) {
+				t.Errorf("%T.%s's description names %q, which it leaves out because %s; remove the omission", c.input, c.field, value, reason)
+			}
+		}
 		for _, value := range values {
+			if _, omitted := c.omitted[value]; omitted {
+				continue
+			}
 			if !regexp.MustCompile(`\b` + regexp.QuoteMeta(value) + `\b`).MatchString(description) {
 				t.Errorf("%T.%s's description leaves out %q, which %s takes: %q", c.input, c.field, value, c.schema, description)
 			}

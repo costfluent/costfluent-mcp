@@ -106,10 +106,10 @@ func TestDocsToolsAreServedBesideTheGatedTools(t *testing.T) {
 	o := newDocsOrigin(t, publishedDocs(t))
 	cs := docsSession(t, o.source(), Options{}, costfluent.CapabilityViewBudgets)
 	// tools/list names tools in alphabetical order; ToolNames keeps the registry's, docs last.
-	if got, want := listed(t, cs), []string{"get_doc_page", "list_budgets", "search_docs"}; !slices.Equal(got, want) {
+	if got, want := listed(t, cs), []string{"get_budget_grid", "get_doc_page", "get_skill", "list_budgets", "list_skills", "search_docs"}; !slices.Equal(got, want) {
 		t.Fatalf("a token that may read budgets is served %v, want %v", got, want)
 	}
-	if got := ToolNames(&costfluent.Me{Capabilities: []costfluent.Capability{costfluent.CapabilityViewBudgets}}); !slices.Equal(got, []string{"list_budgets", "search_docs", "get_doc_page"}) {
+	if got := ToolNames(&costfluent.Me{Capabilities: []costfluent.Capability{costfluent.CapabilityViewBudgets}}); !slices.Equal(got, []string{"list_budgets", "get_budget_grid", "search_docs", "get_doc_page", "list_skills", "get_skill"}) {
 		t.Errorf("ToolNames = %v", got)
 	}
 
@@ -135,7 +135,7 @@ func TestDocsToolsAreServedBesideTheGatedTools(t *testing.T) {
 	}
 }
 
-func TestOnlyTheDocsToolsNeedNoCapability(t *testing.T) {
+func TestOnlyTheDocsAndSkillsToolsNeedNoCapability(t *testing.T) {
 	var ungated []string
 	for _, e := range Catalog() {
 		if e.Capability == NoCapability {
@@ -145,12 +145,16 @@ func TestOnlyTheDocsToolsNeedNoCapability(t *testing.T) {
 			}
 		}
 	}
-	if !slices.Equal(ungated, docsTools) {
-		t.Fatalf("tools needing no capability %v, want exactly %v", ungated, docsTools)
+	if want := ungatedTools(); !slices.Equal(ungated, want) {
+		t.Fatalf("tools needing no capability %v, want exactly %v", ungated, want)
 	}
 	all := Catalog()
-	if tail := all[len(all)-2:]; tail[0].Name != "search_docs" || tail[1].Name != "get_doc_page" {
-		t.Errorf("the docs tools are not registered last: %v", tail)
+	var tail []string
+	for _, e := range all[len(all)-len(ungated):] {
+		tail = append(tail, e.Name)
+	}
+	if !slices.Equal(tail, ungated) {
+		t.Errorf("the docs and skills tools are not registered last: %v", tail)
 	}
 }
 

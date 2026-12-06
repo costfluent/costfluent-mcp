@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/costfluent/costfluent-mcp/internal/costfluent"
 )
@@ -38,22 +39,17 @@ func optionalDecimal(s string) *costfluent.Decimal {
 
 var errNothingToChange = errors.New("name at least one field to change; every field left out keeps its value")
 
-// createdError keeps the ID of an object a create made when reading it back failed, so the
-// assistant reports it rather than creating it again.
-func createdError(err error) error {
-	var created *costfluent.CreatedButUnreadError
-	if errors.As(err, &created) {
-		return fmt.Errorf("created %s, but reading it back failed: %s; it exists, so do not create it again",
-			created.ID, ToolError(created.Err).Error())
-	}
-	return err
-}
-
 type CreateAnnotationInput struct {
-	WorkspaceID   string   `json:"workspace_id,omitempty" jsonschema:"the workspace; a workspace token's own when omitted"`
-	Date          string   `json:"date" jsonschema:"the day the note stands on, YYYY-MM-DD"`
-	Text          string   `json:"text" jsonschema:"the note, at most 1,000 characters"`
-	CostReportIDs []string `json:"cost_report_ids" jsonschema:"the saved reports the note stands on, one to ten, as list_cost_reports names them"`
+	WorkspaceArg
+	Date           string   `json:"date,omitempty" jsonschema:"the day the note stands on, YYYY-MM-DD"`
+	Text           string   `json:"text" jsonschema:"the note, at most 1,000 characters"`
+	CostReportIDs  []string `json:"cost_report_ids,omitempty" jsonschema:"the saved reports the note stands on, one to ten, as list_cost_reports names them"`
+	WholeWorkspace bool     `json:"whole_workspace,omitempty" jsonschema:"true to pin the note to every report, naming none"`
+	Tags           []string `json:"tags,omitempty" jsonschema:"up to ten tags"`
+	URL            string   `json:"url,omitempty" jsonschema:"an https link, such as the pipeline run"`
+	Context        []string `json:"context,omitempty" jsonschema:"up to ten key=value pairs, such as commit=3f2a9c1"`
+	OccurredAt     string   `json:"occurred_at,omitempty" jsonschema:"when it happened, RFC 3339, such as 2026-11-20T14:30:00Z"`
+	AppliesTo      string   `json:"applies_to,omitempty" jsonschema:"a whole-workspace note's scope, as a filter of in clauses on provider, service, account, tag or virtual tag"`
 }
 
 func (h *handlers) createAnnotation(ctx context.Context, in CreateAnnotationInput) (*costfluent.Annotation, error) {
@@ -61,29 +57,60 @@ func (h *handlers) createAnnotation(ctx context.Context, in CreateAnnotationInpu
 	if err != nil {
 		return nil, err
 	}
+	pairs, err := annotationContext(in.Context)
+	if err != nil {
+		return nil, err
+	}
+	var occurredAt *time.Time
+	if in.OccurredAt != "" {
+		at, err := time.Parse(time.RFC3339, in.OccurredAt)
+		if err != nil {
+			return nil, fmt.Errorf("occurred_at %q is not an RFC 3339 instant such as 2026-11-20T14:30:00Z", in.OccurredAt)
+		}
+		utc := at.UTC()
+		occurredAt = &utc
+	}
+	reports := in.CostReportIDs
+	if reports == nil {
+		reports = []string{}
+	}
 	return h.client.CreateAnnotation(ctx, &costfluent.CreateAnnotationInput{
-		WorkspaceID: ws, Date: in.Date, Text: in.Text, CostReportIDs: in.CostReportIDs,
+		WorkspaceID: ws, Date: in.Date, Text: in.Text, CostReportIDs: reports,
+		WholeWorkspace: in.WholeWorkspace, Tags: in.Tags, URL: in.URL, Context: pairs,
+		OccurredAt: occurredAt, AppliesTo: in.AppliesTo,
 	})
+}
+
+// annotationContext reads key=value pairs, the one form a command line can repeat, into the
+// note's keys and values; the API holds each key and value to its own rules.
+func annotationContext(pairs []string) ([]costfluent.AnnotationContextEntry, error) {
+	entries := make([]costfluent.AnnotationContextEntry, 0, len(pairs))
+	for _, pair := range pairs {
+		key, value, found := strings.Cut(pair, "=")
+		if !found || strings.TrimSpace(key) == "" {
+			return nil, fmt.Errorf("context %q is not key=value", pair)
+		}
+		entries = append(entries, costfluent.AnnotationContextEntry{Key: strings.TrimSpace(key), Value: strings.TrimSpace(value)})
+	}
+	return entries, nil
 }
 
 // ReportFields are a cost report's definition as a create or an update takes it. A field left out
 // is the API's default on a create and the report's own on an update.
 type ReportFields struct {
-	ChartType           string   `json:"chart_type,omitempty" jsonschema:"line, bar, stackedBar, area, pie or table; a new report draws stackedBar"`
-	DateBin             string   `json:"date_bin,omitempty" jsonschema:"the period of each point: day, week, month, quarter, or cumulative for daily points that each carry the window's running total"`
-	DateInterval        string   `json:"date_interval,omitempty" jsonschema:"the window: thisMonth, lastMonth, last3Days, last7Days, last14Days, last30Days, last90Days, last3Months, last6Months, last12Months, last24Months, last36Months, last3CompleteMonths, last6CompleteMonths, last12CompleteMonths, last24CompleteMonths, last36CompleteMonths, thisQuarter, lastQuarter, thisYear, lastYear, yearToDate, throughMonthEnd, throughNextMonth, throughNext3Months, throughNext6Months, or custom with start_date and end_date"`
-	StartDate           string   `json:"start_date,omitempty" jsonschema:"a custom window's first day, YYYY-MM-DD"`
-	EndDate             string   `json:"end_date,omitempty" jsonschema:"a custom window's last day, inclusive, YYYY-MM-DD"`
-	Filter              string   `json:"filter,omitempty" jsonschema:"a Costfluent cost filter (CQL), such as costs.provider = 'aws' AND costs.service = 'AmazonEC2', or its JSON document as list_cost_reports shows it"`
-	GroupBy             []string `json:"group_by,omitempty" jsonschema:"up to three groupings, outermost first, such as ServiceName, Provider, Region, SubAccount, or Tag:<key> for a tag key"`
-	FolderID            string   `json:"folder_id,omitempty" jsonschema:"the folder to file the report in"`
-	Measure             string   `json:"measure,omitempty" jsonschema:"what the report counts: cost, usage (consumed quantity) or count (distinct resources)"`
-	Amortize            *bool    `json:"amortize,omitempty" jsonschema:"true for effective cost with commitments spread over their term"`
-	IncludeCredits      *bool    `json:"include_credits,omitempty" jsonschema:"whether credits count"`
-	IncludeRefunds      *bool    `json:"include_refunds,omitempty" jsonschema:"whether refunds count"`
-	IncludeTax          *bool    `json:"include_tax,omitempty" jsonschema:"whether tax counts"`
-	ShowForecast        *bool    `json:"show_forecast,omitempty" jsonschema:"whether the chart shows a forecast"`
-	CompareToLastPeriod *bool    `json:"compare_to_last_period,omitempty" jsonschema:"whether the report compares with the period before"`
+	ChartType string `json:"chart_type,omitempty" jsonschema:"line, bar, stackedBar, area, pie or table; a new report draws stackedBar"`
+	DateBin   string `json:"date_bin,omitempty" jsonschema:"the period of each point: day, week, month, quarter, or cumulative for daily points that each carry the window's running total"`
+	DateRange
+	FilterArg
+	GroupingArgs
+	FolderID            string `json:"folder_id,omitempty" jsonschema:"the folder to file the report in"`
+	Measure             string `json:"measure,omitempty" jsonschema:"what the report counts: cost, usage (consumed quantity) or count (distinct resources)"`
+	Amortize            *bool  `json:"amortize,omitempty" jsonschema:"true for effective cost with commitments spread over their term"`
+	IncludeCredits      *bool  `json:"include_credits,omitempty" jsonschema:"whether credits count"`
+	IncludeRefunds      *bool  `json:"include_refunds,omitempty" jsonschema:"whether refunds count"`
+	IncludeTax          *bool  `json:"include_tax,omitempty" jsonschema:"whether tax counts"`
+	ShowForecast        *bool  `json:"show_forecast,omitempty" jsonschema:"whether the chart shows a forecast"`
+	CompareToLastPeriod *bool  `json:"compare_to_last_period,omitempty" jsonschema:"whether the report compares with the period before"`
 }
 
 // settingsGiven reports whether the call names any of the report's settings.
@@ -112,8 +139,8 @@ func (f ReportFields) groupBy() []costfluent.Grouping {
 }
 
 type CreateCostReportInput struct {
-	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"the workspace; a workspace token's own when omitted"`
-	Title       string `json:"title" jsonschema:"the report's title"`
+	WorkspaceArg
+	Title string `json:"title" jsonschema:"the report's title"`
 	ReportFields
 }
 
@@ -122,18 +149,17 @@ func (h *handlers) createCostReport(ctx context.Context, in CreateCostReportInpu
 	if err != nil {
 		return nil, err
 	}
-	report, err := h.client.CreateCostReport(ctx, &costfluent.CreateCostReportInput{
+	return h.client.CreateCostReport(ctx, &costfluent.CreateCostReportInput{
 		WorkspaceID: ws, Title: in.Title, FolderID: optional(in.FolderID), ChartType: optional(in.ChartType),
 		DateBin: optional(in.DateBin), DateInterval: optional(in.DateInterval), StartDate: optional(in.StartDate),
 		EndDate: optional(in.EndDate), Filter: optional(in.Filter), GroupBy: in.groupBy(), Settings: in.settings(),
 	})
-	return report, createdError(err)
 }
 
 type UpdateCostReportInput struct {
 	CostReportID string `json:"cost_report_id" jsonschema:"the saved report to change, as list_cost_reports names it"`
-	WorkspaceID  string `json:"workspace_id,omitempty" jsonschema:"the report's workspace; a workspace token's own when omitted"`
-	Title        string `json:"title,omitempty" jsonschema:"the report's new title"`
+	WorkspaceArg
+	Title string `json:"title,omitempty" jsonschema:"the report's new title"`
 	ReportFields
 }
 
@@ -183,11 +209,13 @@ func thresholds(raw []string) ([]costfluent.BudgetAlertInput, error) {
 }
 
 type CreateBudgetInput struct {
-	WorkspaceID     string   `json:"workspace_id,omitempty" jsonschema:"the workspace; a workspace token's own when omitted"`
-	Name            string   `json:"name" jsonschema:"the budget's name"`
-	Currency        string   `json:"currency" jsonschema:"the budget's ISO 4217 currency, such as USD"`
-	Amount          string   `json:"amount" jsonschema:"every period's amount, a decimal, such as 5000 or 1250.50"`
-	StartDate       string   `json:"start_date,omitempty" jsonschema:"the first period's first day, YYYY-MM-DD; today when omitted"`
+	WorkspaceArg
+	Name     string `json:"name" jsonschema:"the budget's name"`
+	Currency string `json:"currency" jsonschema:"the budget's ISO 4217 currency, such as USD"`
+	Amount   string `json:"amount" jsonschema:"every period's amount, a decimal, such as 5000 or 1250.50"`
+	// The first period's first day, worded as Dates words every start_date; the tool's description
+	// says what it is here.
+	StartDate       string   `json:"start_date,omitempty" jsonschema:"the first day, YYYY-MM-DD"`
 	IntervalCount   int      `json:"interval_count,omitempty" jsonschema:"how many interval units a period lasts; 1 when omitted"`
 	IntervalUnit    string   `json:"interval_unit,omitempty" jsonschema:"day, week, month or year; month when omitted, so a quarter is 3 months"`
 	Measure         string   `json:"measure,omitempty" jsonschema:"cost (the default) or usage, which counts usage_unit on cost_report_id's rows"`
@@ -283,17 +311,60 @@ func (h *handlers) updateBudget(ctx context.Context, in UpdateBudgetInput) (*cos
 	return h.client.UpdateBudget(ctx, in.BudgetID, input, opts...)
 }
 
+// CostAlertConditionArgs are a condition alert's condition, flat, because the CLI gives each tool
+// argument a flag and an object argument has no flag form. Any of them given sends the condition.
+type CostAlertConditionArgs struct {
+	RollingDays   *int     `json:"rolling_days,omitempty" jsonschema:"condition: settled days, 1 to 90; or to_date"`
+	ToDate        string   `json:"to_date,omitempty" jsonschema:"condition: week, month or quarter; or rolling_days"`
+	Weekdays      []string `json:"weekdays,omitempty" jsonschema:"condition: days summed, such as saturday"`
+	Compare       string   `json:"compare,omitempty" jsonschema:"condition: none, shiftDays, previousPeriod or filter"`
+	ShiftDays     *int     `json:"shift_days,omitempty" jsonschema:"condition: 1 to 365, with shiftDays"`
+	CompareFilter string   `json:"compare_filter,omitempty" jsonschema:"condition: CQL, with filter"`
+	Direction     string   `json:"direction,omitempty" jsonschema:"condition: rise, drop or either"`
+	By            string   `json:"by,omitempty" jsonschema:"condition: amount or percent"`
+	Measure       string   `json:"measure,omitempty" jsonschema:"condition: cost or commitmentCoverage"`
+}
+
+// condition is the condition the arguments name, nil when they name none.
+func (c CostAlertConditionArgs) condition() *costfluent.CostAlertCondition {
+	if reflect.ValueOf(c).IsZero() {
+		return nil
+	}
+	return &costfluent.CostAlertCondition{
+		RollingDays: c.RollingDays, ToDate: optional(c.ToDate), Weekdays: c.Weekdays, Compare: c.Compare,
+		ShiftDays: c.ShiftDays, CompareFilter: optional(c.CompareFilter), Direction: c.Direction, By: c.By, Measure: c.Measure,
+	}
+}
+
+var errOneAlertGrouping = errors.New("a cost alert is evaluated per group of one grouping: group_by names one")
+
+// alertGrouping is the one grouping a condition alert's group_by names, parsed as a report's.
+func alertGrouping(groupBy []string) (*costfluent.Grouping, error) {
+	switch len(groupBy) {
+	case 0:
+		return nil, nil
+	case 1:
+		parsed := groupings(groupBy)
+		return &parsed[0], nil
+	default:
+		return nil, errOneAlertGrouping
+	}
+}
+
 type CreateCostAlertInput struct {
-	WorkspaceID                string   `json:"workspace_id,omitempty" jsonschema:"the workspace; a workspace token's own when omitted"`
-	Name                       string   `json:"name" jsonschema:"the alert's name"`
-	ThresholdType              string   `json:"threshold_type" jsonschema:"absolute (an amount of cost), percentageIncrease (a percent increase over comparison_period), budgetPercentage (the month-to-date spend reaching threshold_value as an amount) or tagCoverageBelow (a percent of cost carrying tags)"`
-	ThresholdValue             string   `json:"threshold_value" jsonschema:"the threshold, a decimal: an amount or a percent as threshold_type says"`
-	ComparisonPeriod           string   `json:"comparison_period,omitempty" jsonschema:"what a percentageIncrease alert compares with: previousDay, previousWeek, previousMonth, sameDayLastMonth or previousQuarter"`
-	MinimumAmount              string   `json:"minimum_amount,omitempty" jsonschema:"for percentageIncrease, the increase in currency the cost must also reach, a decimal"`
-	ProviderIDs                []string `json:"provider_ids,omitempty" jsonschema:"the Costfluent connections (prv_...) to watch; every connection when omitted"`
-	Filter                     string   `json:"filter,omitempty" jsonschema:"a Costfluent cost filter (CQL) narrowing what the alert watches, such as costs.service = 'AmazonEC2'"`
-	AppIDs                     []string `json:"app_ids,omitempty" jsonschema:"the notification channels it notifies"`
-	EvaluationFrequencyMinutes *int     `json:"evaluation_frequency_minutes,omitempty" jsonschema:"how often it is evaluated, in minutes; the API's default when omitted"`
+	WorkspaceArg
+	Name             string   `json:"name" jsonschema:"the alert's name"`
+	ThresholdType    string   `json:"threshold_type" jsonschema:"absolute (an amount), percentageIncrease (over comparison_period), budgetPercentage (month to date), tagCoverageBelow (tagged share) or condition"`
+	ThresholdValue   string   `json:"threshold_value" jsonschema:"a decimal: an amount or a percent"`
+	ComparisonPeriod string   `json:"comparison_period,omitempty" jsonschema:"previousDay, previousWeek, previousMonth, sameDayLastMonth or previousQuarter"`
+	MinimumAmount    string   `json:"minimum_amount,omitempty" jsonschema:"the smallest increase a percent change must reach, a decimal"`
+	ProviderIDs      []string `json:"provider_ids,omitempty" jsonschema:"the connections (prv_...) watched; every one when omitted"`
+	FilterArg
+	AppIDs                     []string `json:"app_ids,omitempty" jsonschema:"the channels it notifies"`
+	EvaluationFrequencyMinutes *int     `json:"evaluation_frequency_minutes,omitempty" jsonschema:"minutes between evaluations; 60 when omitted"`
+	CostAlertConditionArgs
+	GroupingArgs
+	Severity string `json:"severity,omitempty" jsonschema:"info, warning or critical"`
 }
 
 func (h *handlers) createCostAlert(ctx context.Context, in CreateCostAlertInput) (*costfluent.CostAlert, error) {
@@ -301,29 +372,37 @@ func (h *handlers) createCostAlert(ctx context.Context, in CreateCostAlertInput)
 	if err != nil {
 		return nil, err
 	}
-	alert, err := h.client.CreateCostAlert(ctx, &costfluent.CreateCostAlertInput{
+	grouping, err := alertGrouping(in.GroupBy)
+	if err != nil {
+		return nil, err
+	}
+	return h.client.CreateCostAlert(ctx, &costfluent.CreateCostAlertInput{
 		WorkspaceID: ws, Name: in.Name, ThresholdType: in.ThresholdType, ThresholdValue: costfluent.Decimal(in.ThresholdValue),
 		ComparisonPeriod: optional(in.ComparisonPeriod), MinimumAmount: optionalDecimal(in.MinimumAmount),
 		ProviderIDs: in.ProviderIDs, Filter: optional(in.Filter), AppIDs: in.AppIDs,
 		EvaluationFrequencyMinutes: in.EvaluationFrequencyMinutes,
+		Condition:                  in.condition(), GroupBy: grouping, Severity: optional(in.Severity),
 	})
-	return alert, createdError(err)
 }
 
 var errEmptyProviders = errors.New("provider_ids names at least one connection; omit it to keep the ones the alert watches")
 
 type UpdateCostAlertInput struct {
-	CostAlertID                string   `json:"cost_alert_id" jsonschema:"the cost alert to change"`
-	WorkspaceID                string   `json:"workspace_id,omitempty" jsonschema:"the alert's workspace; a workspace token's own when omitted"`
-	Name                       string   `json:"name,omitempty" jsonschema:"the alert's new name"`
-	ThresholdType              string   `json:"threshold_type,omitempty" jsonschema:"absolute (an amount of cost), percentageIncrease (a percent increase over comparison_period), budgetPercentage (the month-to-date spend reaching threshold_value as an amount) or tagCoverageBelow (a percent of cost carrying tags)"`
-	ThresholdValue             string   `json:"threshold_value,omitempty" jsonschema:"the new threshold, a decimal: an amount or a percent as threshold_type says"`
-	ComparisonPeriod           string   `json:"comparison_period,omitempty" jsonschema:"what a percentageIncrease alert compares with: previousDay, previousWeek, previousMonth, sameDayLastMonth or previousQuarter"`
-	MinimumAmount              string   `json:"minimum_amount,omitempty" jsonschema:"for percentageIncrease, the increase in currency the cost must also reach, a decimal; 0 removes the floor"`
-	ProviderIDs                []string `json:"provider_ids,omitempty" jsonschema:"the Costfluent connections (prv_...) to watch instead of the alert's, at least one"`
-	Filter                     string   `json:"filter,omitempty" jsonschema:"a new Costfluent cost filter (CQL) narrowing what the alert watches"`
-	AddAppIDs                  []string `json:"add_app_ids,omitempty" jsonschema:"notification channels to add beside the alert's own, which all stay"`
-	EvaluationFrequencyMinutes *int     `json:"evaluation_frequency_minutes,omitempty" jsonschema:"how often it is evaluated, in minutes"`
+	CostAlertID string `json:"cost_alert_id" jsonschema:"the cost alert to change"`
+	WorkspaceArg
+	Name             string   `json:"name,omitempty" jsonschema:"the alert's new name"`
+	ThresholdType    string   `json:"threshold_type,omitempty" jsonschema:"absolute (an amount), percentageIncrease (over comparison_period), budgetPercentage (month to date), tagCoverageBelow (tagged share) or condition"`
+	ThresholdValue   string   `json:"threshold_value,omitempty" jsonschema:"a decimal: an amount or a percent"`
+	ComparisonPeriod string   `json:"comparison_period,omitempty" jsonschema:"previousDay, previousWeek, previousMonth, sameDayLastMonth or previousQuarter"`
+	MinimumAmount    string   `json:"minimum_amount,omitempty" jsonschema:"the smallest increase a percent change must reach, a decimal; 0 removes it"`
+	ProviderIDs      []string `json:"provider_ids,omitempty" jsonschema:"the connections (prv_...) to watch instead, at least one"`
+	FilterArg
+	AddAppIDs                  []string `json:"add_app_ids,omitempty" jsonschema:"channels added beside its own"`
+	EvaluationFrequencyMinutes *int     `json:"evaluation_frequency_minutes,omitempty" jsonschema:"minutes between evaluations"`
+	CostAlertConditionArgs
+	GroupingArgs
+	ClearGroupBy bool   `json:"clear_group_by,omitempty" jsonschema:"removes the grouping"`
+	Severity     string `json:"severity,omitempty" jsonschema:"info, warning or critical"`
 }
 
 func (h *handlers) updateCostAlert(ctx context.Context, in UpdateCostAlertInput) (*costfluent.CostAlert, error) {
@@ -334,10 +413,16 @@ func (h *handlers) updateCostAlert(ctx context.Context, in UpdateCostAlertInput)
 	if in.ProviderIDs != nil && len(in.ProviderIDs) == 0 {
 		return nil, errEmptyProviders
 	}
+	grouping, err := alertGrouping(in.GroupBy)
+	if err != nil {
+		return nil, err
+	}
 	input := &costfluent.UpdateCostAlertInput{
 		Name: optional(in.Name), ThresholdType: optional(in.ThresholdType), ThresholdValue: optionalDecimal(in.ThresholdValue),
 		ComparisonPeriod: optional(in.ComparisonPeriod), MinimumAmount: optionalDecimal(in.MinimumAmount),
 		Filter: optional(in.Filter), EvaluationFrequencyMinutes: in.EvaluationFrequencyMinutes,
+		Condition: in.condition(), GroupBy: grouping, ClearGroupBy: in.ClearGroupBy,
+		Severity: optional(in.Severity),
 	}
 	if in.ProviderIDs != nil {
 		input.ProviderIDs = &in.ProviderIDs
@@ -362,7 +447,7 @@ func (h *handlers) updateCostAlert(ctx context.Context, in UpdateCostAlertInput)
 
 type CostAlertInput struct {
 	CostAlertID string `json:"cost_alert_id" jsonschema:"the cost alert"`
-	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"the alert's workspace; a workspace token's own when omitted"`
+	WorkspaceArg
 }
 
 // Changed is what a write that answers with no object did.
@@ -393,13 +478,61 @@ func (h *handlers) resumeCostAlert(ctx context.Context, in CostAlertInput) (Chan
 	return Changed{ID: in.CostAlertID, Status: "active"}, nil
 }
 
+func (h *handlers) archiveCostAlert(ctx context.Context, in CostAlertInput) (*costfluent.CostAlert, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return h.client.ArchiveCostAlert(ctx, ws, in.CostAlertID)
+}
+
+func (h *handlers) restoreCostAlert(ctx context.Context, in CostAlertInput) (*costfluent.CostAlert, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return h.client.RestoreCostAlert(ctx, ws, in.CostAlertID)
+}
+
+func (h *handlers) duplicateCostAlert(ctx context.Context, in CostAlertInput) (*costfluent.CostAlert, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return h.client.DuplicateCostAlert(ctx, ws, in.CostAlertID)
+}
+
+func (h *handlers) sendCostAlertTest(ctx context.Context, in CostAlertInput) (Changed, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return Changed{}, err
+	}
+	if err := h.client.SendCostAlertTest(ctx, ws, in.CostAlertID); err != nil {
+		return Changed{}, err
+	}
+	return Changed{ID: in.CostAlertID, Status: "testSent"}, nil
+}
+
+type MarkCostAlertEventExpectedInput struct {
+	CostAlertID string `json:"cost_alert_id" jsonschema:"the cost alert that fired"`
+	EventID     string `json:"event_id" jsonschema:"the firing, an alrt_evt_ id"`
+	Note        string `json:"note,omitempty" jsonschema:"why it was expected, up to 1000 characters"`
+	WorkspaceArg
+}
+
+func (h *handlers) markCostAlertEventExpected(ctx context.Context, in MarkCostAlertEventExpectedInput) (*costfluent.CostAlertEventMarkedExpected, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return h.client.MarkCostAlertEventExpected(ctx, ws, in.CostAlertID, in.EventID, in.Note)
+}
+
 type CreateDashboardInput struct {
-	WorkspaceID  string `json:"workspace_id,omitempty" jsonschema:"the workspace; a workspace token's own when omitted"`
-	Title        string `json:"title" jsonschema:"the dashboard's title"`
-	DateInterval string `json:"date_interval,omitempty" jsonschema:"the range every widget shows, as a cost report's date_interval, such as last30Days, or custom with start_date and end_date"`
-	DateBin      string `json:"date_bin,omitempty" jsonschema:"day, week, month, quarter or cumulative"`
-	StartDate    string `json:"start_date,omitempty" jsonschema:"a custom range's first day, YYYY-MM-DD"`
-	EndDate      string `json:"end_date,omitempty" jsonschema:"a custom range's last day, inclusive, YYYY-MM-DD"`
+	WorkspaceArg
+	Title string `json:"title" jsonschema:"the dashboard's title"`
+	DateRange
+	DateBin string `json:"date_bin,omitempty" jsonschema:"day, week, month, quarter or cumulative"`
 }
 
 func (h *handlers) createDashboard(ctx context.Context, in CreateDashboardInput) (*costfluent.Dashboard, error) {
@@ -407,11 +540,10 @@ func (h *handlers) createDashboard(ctx context.Context, in CreateDashboardInput)
 	if err != nil {
 		return nil, err
 	}
-	dashboard, err := h.client.CreateDashboard(ctx, &costfluent.CreateDashboardInput{
+	return h.client.CreateDashboard(ctx, &costfluent.CreateDashboardInput{
 		WorkspaceID: ws, Title: in.Title, DateInterval: optional(in.DateInterval), DateBin: optional(in.DateBin),
 		StartDate: optional(in.StartDate), EndDate: optional(in.EndDate),
 	})
-	return dashboard, createdError(err)
 }
 
 // A widget placed without a position goes below the others at the size the console gives a new
@@ -424,8 +556,8 @@ const (
 var errPartialPosition = errors.New("give column, row, width and height together, or none of them to place the widget below the others")
 
 type AddDashboardWidgetInput struct {
-	DashboardID  string `json:"dashboard_id" jsonschema:"the dashboard to add the widget to"`
-	WorkspaceID  string `json:"workspace_id,omitempty" jsonschema:"the dashboard's workspace; a workspace token's own when omitted"`
+	DashboardID string `json:"dashboard_id" jsonschema:"the dashboard to add the widget to"`
+	WorkspaceArg
 	Title        string `json:"title" jsonschema:"the widget's title"`
 	Type         string `json:"type,omitempty" jsonschema:"costReport (the default) for a saved report, or text"`
 	CostReportID string `json:"cost_report_id,omitempty" jsonschema:"the saved report a costReport widget draws, as list_cost_reports names it"`
@@ -459,11 +591,10 @@ func (h *handlers) addDashboardWidget(ctx context.Context, in AddDashboardWidget
 		}
 		position = costfluent.WidgetPosition{X: 0, Y: below, W: newWidgetWidth, H: newWidgetHeight}
 	}
-	widget, err := h.client.CreateDashboardWidget(ctx, ws, in.DashboardID, &costfluent.CreateDashboardWidgetInput{
+	return h.client.CreateDashboardWidget(ctx, ws, in.DashboardID, &costfluent.CreateDashboardWidgetInput{
 		Type: in.Type, CostReportID: optional(in.CostReportID), Display: optional(in.Display),
 		Content: optional(in.Content), Title: in.Title, Position: position,
 	})
-	return widget, createdError(err)
 }
 
 type AcknowledgeAnomalyInput struct {
@@ -492,9 +623,9 @@ var (
 
 type SetSavingsItemStatusInput struct {
 	SavingsItemID string `json:"savings_item_id" jsonschema:"the finding, as list_savings_items names it"`
-	WorkspaceID   string `json:"workspace_id,omitempty" jsonschema:"the finding's workspace; a workspace token's own when omitted"`
-	Status        string `json:"status" jsonschema:"accepted (the workspace will act on an open finding), implemented (an accepted finding's change was made) or rejected (declined, with a reason)"`
-	Reason        string `json:"reason,omitempty" jsonschema:"why the finding is declined, at most 1,000 characters; given when status is rejected and only then"`
+	WorkspaceArg
+	Status string `json:"status" jsonschema:"accepted (the workspace will act on an open finding), implemented (an accepted finding's change was made) or rejected (declined, with a reason)"`
+	Reason string `json:"reason,omitempty" jsonschema:"why the finding is declined, at most 1,000 characters; given when status is rejected and only then"`
 }
 
 func (h *handlers) setSavingsItemStatus(ctx context.Context, in SetSavingsItemStatusInput) (Changed, error) {
@@ -524,8 +655,8 @@ func (h *handlers) setSavingsItemStatus(ctx context.Context, in SetSavingsItemSt
 
 type AssignSavingsItemOwnerInput struct {
 	SavingsItemID string `json:"savings_item_id" jsonschema:"the finding, as list_savings_items names it"`
-	WorkspaceID   string `json:"workspace_id,omitempty" jsonschema:"the finding's workspace; a workspace token's own when omitted"`
-	Owner         string `json:"owner" jsonschema:"who acts on the finding, free text such as a team or a person, at most 200 characters"`
+	WorkspaceArg
+	Owner string `json:"owner" jsonschema:"who acts on the finding, free text such as a team or a person, at most 200 characters"`
 }
 
 func (h *handlers) assignSavingsItemOwner(ctx context.Context, in AssignSavingsItemOwnerInput) (*costfluent.SavingsItem, error) {

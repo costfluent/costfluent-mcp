@@ -32,12 +32,6 @@
           "description": "A Costfluent API token, best from the Read only preset.",
           "isRequired": true,
           "isSecret": true
-        },
-        {
-          "name": "COSTFLUENT_BASE_URL",
-          "description": "The Costfluent Public API to call.",
-          "default": "https://api.costfluent.com",
-          "format": "string"
         }
       ]
     }

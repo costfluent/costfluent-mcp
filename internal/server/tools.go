@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -43,7 +44,7 @@ func (h *handlers) tools() []toolDef {
 		{"query_costs", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "query_costs",
-				Description: tenantText("Query cost, usage or resource count over a date range, per period and optionally grouped, narrowed by a Costfluent cost filter. Needs the viewCosts capability (“View costs”)."),
+				Description: tenantText("Query cost, usage or resource count over a date range or a named range, per period and optionally grouped, narrowed by a Costfluent cost filter. Without workspace_id an organization token reads every workspace." + dateIntervalNames + " A named range takes no start_date or end_date. It reads page 1 only; later pages are custom with the dates its meta answers. Its meta's idleCapacitySpread says where Kubernetes idle capacity went: off keeps it as the __idle__ namespace, byCluster or byNode spread it onto the namespaces that ran there. Needs the viewCosts capability (“View costs”)."),
 				Annotations: readOnly("Query costs"),
 			}, handle(h.queryCosts))
 		}, reads},
@@ -61,12 +62,40 @@ func (h *handlers) tools() []toolDef {
 				Annotations: readOnly("Get cost report data"),
 			}, handle(h.getCostReportData))
 		}, reads},
+		{"get_cost_report_sql", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
+			mcp.AddTool(s, &mcp.Tool{
+				Name:        "get_cost_report_sql",
+				Description: tenantText("Write a saved cost report's SQL over the bucket export's FOCUS columns for one engine, reading FROM focus_costs (replace with your table), amounts per billing currency. A setting the export cannot express, such as a segment, gets no SQL and its reason. Needs the viewCosts capability (“View costs”), and viewCostReports (“View cost reports”) for a report charting a business metric."),
+				Annotations: readOnly("Get cost report SQL"),
+			}, handle(h.getCostReportSQL))
+		}, reads},
+		{"get_cost_report_snapshots", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
+			mcp.AddTool(s, &mcp.Tool{
+				Name:        "get_cost_report_snapshots",
+				Description: tenantText("List the months a saved cost report recorded on its workspace's record day, newest first, or read one with month (yyyy-MM): its total and rows as read that day, the connections still re-reading it, and what moved the live month since (restatements, rule changes, an edited report). A copy to compare get_cost_report_data with, never a period lock. Needs the viewCosts capability (“View costs”), and viewCostReports (“View cost reports”) too."),
+				Annotations: readOnly("Get cost report snapshots"),
+			}, handle(h.getCostReportSnapshots))
+		}, reads},
 		{"list_annotations", costfluent.CapabilityViewCostReports, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_annotations",
-				Description: tenantText("List a workspace's annotations by date: the notes members pin to a day on its cost reports and the markers a budget or cost alert leaves as it fires, each with its source, text or the budget or alert that fired, and the cost reports it stands on. Narrowed to one cost report or a date range; resolved annotations are left out unless include_resolved is true. Needs the viewCostReports capability (“View cost reports”)."),
+				Description: tenantText("List a workspace's annotations by date: notes pinned to a day on its cost reports or its whole workspace, and the markers a budget or cost alert leaves as it fires, each with its source, text or firing, reports, tags, link, keys and values. Narrowed by cost report, dates, text, sources, categories and tags; resolved ones only with include_resolved. Needs the viewCostReports capability (“View cost reports”)."),
 				Annotations: readOnly("List annotations"),
 			}, handle(h.listAnnotations))
+		}, reads},
+		{"list_change_events", costfluent.CapabilityViewCostReports, func(s *mcp.Server) {
+			mcp.AddTool(s, &mcp.Tool{
+				Name:        "list_change_events",
+				Description: tenantText("List what changed in a workspace's connections over UTC days, newest first: GitHub production deployments and merged pull requests, and commitments starting or ending on the bill, each with its kind, subject, label, link and time. Read it beside list_annotations to explain a cost change. Needs the viewCostReports capability (“View cost reports”)."),
+				Annotations: readOnly("List change events"),
+			}, handle(h.listChangeEvents))
+		}, reads},
+		{"list_events", costfluent.CapabilityViewWorkspace, func(s *mcp.Server) {
+			mcp.AddTool(s, &mcp.Tool{
+				Name:        "list_events",
+				Description: tenantText("List the last 30 days' events, newest first, including those no webhook received, each with its id (a delivery's event_id), type, time, workspace or connection, and data as a webhook carries it. A connection's, the plan's or the audit log's events need the capability that reads those. Needs the viewWorkspace capability (“View workspaces”)."),
+				Annotations: readOnly("List events"),
+			}, handle(h.listEvents))
 		}, reads},
 		{"list_budgets", costfluent.CapabilityViewBudgets, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
@@ -75,10 +104,17 @@ func (h *handlers) tools() []toolDef {
 				Annotations: readOnly("List budgets"),
 			}, handle(h.listBudgets))
 		}, reads},
+		{"get_budget_grid", costfluent.CapabilityViewBudgets, func(s *mcp.Server) {
+			mcp.AddTool(s, &mcp.Tool{
+				Name:        "get_budget_grid",
+				Description: tenantText("Read a cost budget's grid: for its total, each line (one value of its split, with its owning team) and everything else, per period, the budget, the actual spend through today, the total's forecast with its range, and the delta (actual, else forecast, minus budget). Up to 12 periods, in the live amounts or a saved version's. A usage budget has none. Needs the viewBudgets capability (“View budgets”)."),
+				Annotations: readOnly("Get budget grid"),
+			}, handle(h.getBudgetGrid))
+		}, reads},
 		{"list_anomalies", costfluent.CapabilityViewAnomalies, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_anomalies",
-				Description: tenantText("List detected cost anomalies, newest first, with expected and actual cost. A workspace token sees only its workspace's. Needs the viewAnomalies capability (“View anomalies”)."),
+				Description: tenantText("List detected cost anomalies, newest first, with expected and actual cost, dated from start_date to end_date when given. A workspace token sees only its workspace's. Needs the viewAnomalies capability (“View anomalies”)."),
 				Annotations: readOnly("List anomalies"),
 			}, handle(h.listAnomalies))
 		}, reads},
@@ -113,28 +149,28 @@ func (h *handlers) tools() []toolDef {
 		{"create_annotation", costfluent.CapabilityUpdateCostReport, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "create_annotation",
-				Description: writeText("Pin a dated note to one to ten of a workspace's saved cost reports, as a member does from a report's chart, and return it as stored. Needs the updateCostReport capability (“Update cost reports”)."),
+				Description: writeText("Pin a dated note to one to ten of a workspace's saved cost reports, or with whole_workspace to all of them, as a deploy or an incident is, and return it as stored. occurred_at may stand in for date. Needs the updateCostReport capability (“Update cost reports”)."),
 				Annotations: changes("Create annotation", false, false),
 			}, handle(h.createAnnotation))
 		}, writes},
 		{"create_cost_report", costfluent.CapabilityCreateCostReport, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "create_cost_report",
-				Description: writeText("Save a new cost report in a workspace, with its title, window, grouping, filter, chart and settings, and return it as stored. Needs the createCostReport capability (“Create cost reports”); reading the new report back needs viewCostReports (“View cost reports”)."),
+				Description: writeText("Save a new cost report in a workspace, with its title, window, grouping, filter, chart and settings, and return it as stored." + dateIntervalNames + " Needs the createCostReport capability (“Create cost reports”); reading the new report back needs viewCostReports (“View cost reports”)."),
 				Annotations: changes("Create cost report", false, false),
 			}, handle(h.createCostReport))
 		}, writes},
 		{"update_cost_report", costfluent.CapabilityUpdateCostReport, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "update_cost_report",
-				Description: writeText("Change a saved cost report: only the fields given change, and every other field keeps its value. Changing a setting reads the report first so its unit cost metric and comparison window stay, which needs viewCostReports (“View cost reports”) too. Needs the updateCostReport capability (“Update cost reports”)."),
+				Description: writeText("Change a saved cost report: only the fields given change, and every other field keeps its value." + dateIntervalNames + " Changing a setting reads the report first so its unit cost metric and comparison window stay, which needs viewCostReports (“View cost reports”) too. Needs the updateCostReport capability (“Update cost reports”)."),
 				Annotations: changes("Update cost report", true, true),
 			}, handle(h.updateCostReport))
 		}, writes},
 		{"create_budget", costfluent.CapabilityCreateBudget, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "create_budget",
-				Description: writeText("Create a budget in a workspace: one amount for each period of a cadence from a start date, over the whole workspace, a saved cost report or an allocation segment, with alert thresholds that notify the given channels. Needs the createBudget capability (“Create budgets”)."),
+				Description: writeText("Create a budget in a workspace: one amount for each period of a cadence from start_date, today when omitted, over the whole workspace, a saved cost report or an allocation segment, with alert thresholds that notify the given channels. Needs the createBudget capability (“Create budgets”)."),
 				Annotations: changes("Create budget", false, false),
 			}, handle(h.createBudget))
 		}, writes},
@@ -148,14 +184,14 @@ func (h *handlers) tools() []toolDef {
 		{"create_cost_alert", costfluent.CapabilityManageAlerts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "create_cost_alert",
-				Description: writeText("Create a cost alert in a workspace: it watches cost, narrowed by connections and a filter, against a threshold and notifies its channels when the cost crosses it. Needs the manageAlerts capability (“Manage cost alerts”); reading the new alert back needs viewCosts (“View costs”)."),
+				Description: writeText("Create a cost alert: it watches a workspace's cost, narrowed by connections and a filter, and notifies its channels when the cost crosses its threshold. A condition alert takes the condition: fields and one group_by to fire per group. Needs the manageAlerts capability (“Manage cost alerts”); reading it back needs viewCosts (“View costs”)."),
 				Annotations: changes("Create cost alert", false, false),
 			}, handle(h.createCostAlert))
 		}, writes},
 		{"update_cost_alert", costfluent.CapabilityManageAlerts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "update_cost_alert",
-				Description: writeText("Change a cost alert: only the fields given change. provider_ids replaces the connections it watches and names at least one; add_app_ids adds notification channels and keeps the ones it has, which reads the alert first and needs viewCosts (“View costs”) too. Needs the manageAlerts capability (“Manage cost alerts”)."),
+				Description: writeText("Change a cost alert: only the fields given change, but any condition: field replaces the whole condition; add_app_ids reads the alert first, with viewCosts (“View costs”). Needs the manageAlerts capability (“Manage cost alerts”)."),
 				Annotations: changes("Update cost alert", true, true),
 			}, handle(h.updateCostAlert))
 		}, writes},
@@ -173,10 +209,45 @@ func (h *handlers) tools() []toolDef {
 				Annotations: changes("Resume cost alert", true, true),
 			}, handle(h.resumeCostAlert))
 		}, writes},
+		{"archive_cost_alert", costfluent.CapabilityManageAlerts, func(s *mcp.Server) {
+			mcp.AddTool(s, &mcp.Tool{
+				Name:        "archive_cost_alert",
+				Description: writeText("Archive a cost alert: it keeps its history, leaves the alert list and is never evaluated until restore_cost_alert brings it back. Needs the manageAlerts capability (“Manage cost alerts”)."),
+				Annotations: changes("Archive cost alert", true, true),
+			}, handle(h.archiveCostAlert))
+		}, writes},
+		{"restore_cost_alert", costfluent.CapabilityManageAlerts, func(s *mcp.Server) {
+			mcp.AddTool(s, &mcp.Tool{
+				Name:        "restore_cost_alert",
+				Description: writeText("Restore an archived cost alert, armed, so its next crossing notifies. Needs the manageAlerts capability (“Manage cost alerts”)."),
+				Annotations: changes("Restore cost alert", true, true),
+			}, handle(h.restoreCostAlert))
+		}, writes},
+		{"duplicate_cost_alert", costfluent.CapabilityManageAlerts, func(s *mcp.Server) {
+			mcp.AddTool(s, &mcp.Tool{
+				Name:        "duplicate_cost_alert",
+				Description: writeText("Create a paused copy of a cost alert, named “Copy of” it, with its threshold, scope, condition, grouping, severity and channels and none of its history. Needs the manageAlerts capability (“Manage cost alerts”) and manage access to the alert; reading the copy back needs viewCosts (“View costs”)."),
+				Annotations: changes("Duplicate cost alert", false, false),
+			}, handle(h.duplicateCostAlert))
+		}, writes},
+		{"send_cost_alert_test", costfluent.CapabilityManageAlerts, func(s *mcp.Server) {
+			mcp.AddTool(s, &mcp.Tool{
+				Name:        "send_cost_alert_test",
+				Description: writeText("Send a cost alert's message to its channels now, marked a test, with its current figures; it records no firing. An alert with no channel is refused. Needs the manageAlerts capability (“Manage cost alerts”)."),
+				Annotations: changes("Send cost alert test", false, false),
+			}, handle(h.sendCostAlertTest))
+		}, writes},
+		{"mark_cost_alert_event_expected", costfluent.CapabilityManageAlerts, func(s *mcp.Server) {
+			mcp.AddTool(s, &mcp.Tool{
+				Name:        "mark_cost_alert_event_expected",
+				Description: writeText("Mark an open cost alert firing as expected: it is acknowledged, and a note (the reason given, or a default sentence) goes on the saved reports that chart the alert, which the result lists. A firing already marked is refused. Needs the manageAlerts capability (“Manage cost alerts”) and updateCostReport (“Update cost reports”)."),
+				Annotations: changes("Mark cost alert firing expected", false, true),
+			}, handle(h.markCostAlertEventExpected))
+		}, writes},
 		{"create_dashboard", costfluent.CapabilityCreateDashboard, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "create_dashboard",
-				Description: writeText("Create an empty dashboard in a workspace with its date range and bin, which add_dashboard_widget fills; it does not become the workspace's default. Needs the createDashboard capability (“Create dashboards”); reading it back needs viewDashboards (“View dashboards”)."),
+				Description: writeText("Create an empty dashboard in a workspace with the date range and bin every widget shows, which add_dashboard_widget fills; it does not become the workspace's default." + dateIntervalNames + " Needs the createDashboard capability (“Create dashboards”); reading it back needs viewDashboards (“View dashboards”)."),
 				Annotations: changes("Create dashboard", false, false),
 			}, handle(h.createDashboard))
 		}, writes},
@@ -208,7 +279,8 @@ func (h *handlers) tools() []toolDef {
 				Annotations: changes("Assign savings item owner", true, true),
 			}, handle(h.assignSavingsItemOwner))
 		}, writes},
-		// The docs tools come last: Build serves them after the gated tools, to any token served one.
+		// The docs and skills tools come last: Build serves them after the gated tools, to any token
+		// served one.
 		{"search_docs", NoCapability, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "search_docs",
@@ -222,6 +294,21 @@ func (h *handlers) tools() []toolDef {
 				Description: docsText("Read a page of Costfluent's documentation as markdown, by the URL search_docs returns or the page's path; a URL with a #section reads only that section. Lists every section of the page with its URL. A long page is cut at a section and says truncated, and a section's URL reads the rest. Reads only listed pages on the docs site, never another URL."),
 				Annotations: readOnly("Read a Costfluent docs page"),
 			}, handle(h.getDocPage))
+		}, reads},
+		// The skills tools follow: Costfluent's own guides, built into the server, for any token.
+		{"list_skills", NoCapability, func(s *mcp.Server) {
+			mcp.AddTool(s, &mcp.Tool{
+				Name:        "list_skills",
+				Description: skillsText("List the Costfluent agent skills: step-by-step guides for cost jobs, such as investigating a cost change, checking budgets, a monthly review, building a report or dashboard, and a recipe library of ready jobs. Each has its name, what it does, whether it saves something after the user agrees, and its files. Read the one that fits a job with get_skill before starting it, and follow it."),
+				Annotations: readOnly("List agent skills"),
+			}, handle(h.listSkills))
+		}, reads},
+		{"get_skill", NoCapability, func(s *mcp.Server) {
+			mcp.AddTool(s, &mcp.Tool{
+				Name:        "get_skill",
+				Description: skillsText("Read a Costfluent agent skill as markdown: its SKILL.md, or another of its files list_skills names, such as a recipe card. Reads only the skills' own files."),
+				Annotations: readOnly("Read an agent skill"),
+			}, handle(h.getSkill))
 		}, reads},
 	}
 }
@@ -265,7 +352,7 @@ func pageOrFirst(page int) int {
 }
 
 type ListWorkspacesInput struct {
-	Page int `json:"page,omitempty" jsonschema:"the page to read, from 1"`
+	PageArg
 }
 
 func (h *handlers) listWorkspaces(ctx context.Context, in ListWorkspacesInput) (Page[costfluent.Workspace], error) {
@@ -278,16 +365,15 @@ func (h *handlers) listWorkspaces(ctx context.Context, in ListWorkspacesInput) (
 }
 
 type QueryCostsInput struct {
-	StartDate   string   `json:"start_date" jsonschema:"the first day, YYYY-MM-DD"`
-	EndDate     string   `json:"end_date" jsonschema:"the last day, inclusive, YYYY-MM-DD"`
-	WorkspaceID string   `json:"workspace_id,omitempty" jsonschema:"the workspace to read; omitted, a workspace token reads its own and an organization token every workspace"`
-	Granularity string   `json:"granularity,omitempty" jsonschema:"the period of each row: day, week, month, quarter, or cumulative for daily points that each carry the window's running total; day when omitted"`
-	GroupBy     []string `json:"group_by,omitempty" jsonschema:"up to three groupings, outermost first, such as ServiceName, Provider, Region, SubAccount, or Tag:<key> for a tag key"`
-	Filter      string   `json:"filter,omitempty" jsonschema:"a Costfluent cost filter (CQL), such as costs.provider = 'aws' AND costs.service = 'AmazonEC2'"`
-	Measure     string   `json:"measure,omitempty" jsonschema:"cost, usage (consumed quantity) or count (distinct resources); cost when omitted"`
-	Amortize    *bool    `json:"amortize,omitempty" jsonschema:"true for effective cost with commitments spread over their term; the API default when omitted"`
-	Page        int      `json:"page,omitempty" jsonschema:"the page to read, from 1"`
-	Limit       int      `json:"limit,omitempty" jsonschema:"rows per page, at most 5000; 500 when omitted"`
+	DateRange
+	WorkspaceArg
+	Granularity string `json:"granularity,omitempty" jsonschema:"the period of each row: day, week, month, quarter, cumulative for daily points that each carry the window's running total, or hour for UTC hours (each row's hour) over at most 31 days within the last 62, from the connections with hourly cost on, meta.connectionsWithoutHours naming the others; day when omitted"`
+	GroupingArgs
+	FilterArg
+	Measure  string `json:"measure,omitempty" jsonschema:"cost, usage (consumed quantity) or count (distinct resources); cost when omitted"`
+	Amortize *bool  `json:"amortize,omitempty" jsonschema:"true for effective cost with commitments spread over their term; the API default when omitted"`
+	PageArg
+	Limit int `json:"limit,omitempty" jsonschema:"rows per page, at most 5000; 500 when omitted"`
 }
 
 // CostsResult is one page of cost rows and what the query covered.
@@ -297,6 +383,12 @@ type CostsResult struct {
 	NextPage int                        `json:"next_page,omitempty"`
 }
 
+var errCustomNeedsDates = errors.New("date_interval custom needs both start_date and end_date; or name another date_interval and send no dates")
+
+// errNamedRangePage sends a later page to the dates the first one resolved: a named range resolves
+// again on every call, so after midnight page 2 by name would read the window a day on.
+var errNamedRangePage = errors.New("a named date_interval reads page 1 only; read later pages with date_interval custom and the startDate and endDate in page 1's meta, so every page covers the same days")
+
 func (h *handlers) queryCosts(ctx context.Context, in QueryCostsInput) (CostsResult, error) {
 	page := pageOrFirst(in.Page)
 	limit := in.Limit
@@ -304,9 +396,20 @@ func (h *handlers) queryCosts(ctx context.Context, in QueryCostsInput) (CostsRes
 		limit = defaultCostRows
 	}
 	limit = min(limit, maxCostRows)
+	// The API takes a custom window as its two dates alone and refuses custom by name; without both
+	// it would refuse the read in terms of a dateInterval the assistant never sent.
+	interval := in.DateInterval
+	if interval == customInterval {
+		if in.StartDate == "" || in.EndDate == "" {
+			return CostsResult{}, errCustomNeedsDates
+		}
+		interval = ""
+	} else if interval != "" && page > 1 {
+		return CostsResult{}, errNamedRangePage
+	}
 	query := &costfluent.CostDataQuery{
 		CostFilterOptions: costfluent.CostFilterOptions{
-			StartDate: in.StartDate, EndDate: in.EndDate, WorkspaceID: in.WorkspaceID,
+			StartDate: in.StartDate, EndDate: in.EndDate, DateInterval: interval, WorkspaceID: in.WorkspaceID,
 			Filter: in.Filter, Amortize: in.Amortize,
 		},
 		Granularity: in.Granularity,
@@ -343,8 +446,9 @@ func groupings(raw []string) []costfluent.Grouping {
 }
 
 type ListCostReportsInput struct {
-	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"the workspace to read; a workspace token's own when omitted"`
-	Page        int    `json:"page,omitempty" jsonschema:"the page to read, from 1"`
+	WorkspaceArg
+	CostReportID string `json:"cost_report_id,omitempty" jsonschema:"only this saved report, read by its ID; page does not apply"`
+	PageArg
 }
 
 // CostReports is one page of a workspace's saved cost reports. NextPage is the page to ask for next,
@@ -363,6 +467,13 @@ func (h *handlers) listCostReports(ctx context.Context, in ListCostReportsInput)
 	if err != nil {
 		return CostReports{}, err
 	}
+	if in.CostReportID != "" {
+		report, err := h.client.GetCostReport(ctx, ws, in.CostReportID)
+		if err != nil {
+			return CostReports{}, err
+		}
+		return CostReports{Reports: []costfluent.CostReport{*report}}, nil
+	}
 	page := pageOrFirst(in.Page)
 	resp, err := h.client.ListCostReportsPage(ctx, ws, nil, &costfluent.PageOptions{Page: page, Limit: pageSize})
 	if err != nil {
@@ -374,7 +485,56 @@ func (h *handlers) listCostReports(ctx context.Context, in ListCostReportsInput)
 
 type CostReportDataInput struct {
 	CostReportID string `json:"cost_report_id" jsonschema:"the saved report's ID, as list_cost_reports names it"`
-	WorkspaceID  string `json:"workspace_id,omitempty" jsonschema:"the report's workspace; a workspace token's own when omitted"`
+	WorkspaceArg
+}
+
+type CostReportSQLInput struct {
+	CostReportID string `json:"cost_report_id" jsonschema:"the saved report's ID, as list_cost_reports names it"`
+	Dialect      string `json:"dialect" jsonschema:"the engine: bigquery, snowflake, athena, duckdb or clickhouse"`
+	WorkspaceArg
+}
+
+type CostReportSnapshotsInput struct {
+	CostReportID string `json:"cost_report_id" jsonschema:"the saved report's ID, as list_cost_reports names it"`
+	Month        string `json:"month,omitempty" jsonschema:"one recorded month, yyyy-MM; omitted lists them"`
+	WorkspaceArg
+}
+
+// CostReportSnapshots is a report's recorded months, or the one month asked for.
+type CostReportSnapshots struct {
+	Months   []costfluent.CostReportMonthSnapshotSummary `json:"months,omitempty"`
+	Snapshot *costfluent.CostReportMonthSnapshot         `json:"snapshot,omitempty"`
+}
+
+func (h *handlers) getCostReportSQL(ctx context.Context, in CostReportSQLInput) (costfluent.CostReportSQL, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return costfluent.CostReportSQL{}, err
+	}
+	sql, err := h.client.GetCostReportSQL(ctx, ws, in.CostReportID, in.Dialect)
+	if err != nil {
+		return costfluent.CostReportSQL{}, err
+	}
+	return *sql, nil
+}
+
+func (h *handlers) getCostReportSnapshots(ctx context.Context, in CostReportSnapshotsInput) (CostReportSnapshots, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return CostReportSnapshots{}, err
+	}
+	if in.Month != "" {
+		snapshot, err := h.client.GetCostReportMonthSnapshot(ctx, ws, in.CostReportID, in.Month)
+		if err != nil {
+			return CostReportSnapshots{}, err
+		}
+		return CostReportSnapshots{Snapshot: snapshot}, nil
+	}
+	list, err := h.client.ListCostReportMonthSnapshots(ctx, ws, in.CostReportID)
+	if err != nil {
+		return CostReportSnapshots{}, err
+	}
+	return CostReportSnapshots{Months: list}, nil
 }
 
 // maxReportBytes is the most bytes get_cost_report_data's answer encodes to. The result travels
@@ -547,12 +707,15 @@ func keepDated[T any](s []T, date func(T) string, keep func(string) bool) []T {
 }
 
 type ListAnnotationsInput struct {
-	WorkspaceID     string `json:"workspace_id,omitempty" jsonschema:"the workspace to read; a workspace token's own when omitted"`
-	CostReportID    string `json:"cost_report_id,omitempty" jsonschema:"only the annotations standing on this saved report, as list_cost_reports names it"`
-	StartDate       string `json:"start_date,omitempty" jsonschema:"the first annotated day, YYYY-MM-DD"`
-	EndDate         string `json:"end_date,omitempty" jsonschema:"the last annotated day, inclusive, YYYY-MM-DD"`
-	IncludeResolved bool   `json:"include_resolved,omitempty" jsonschema:"true to list resolved annotations too; open ones only when omitted"`
-	Page            int    `json:"page,omitempty" jsonschema:"the page to read, from 1"`
+	WorkspaceArg
+	CostReportID string `json:"cost_report_id,omitempty" jsonschema:"only the annotations standing on this saved report, as list_cost_reports names it"`
+	Dates
+	IncludeResolved bool     `json:"include_resolved,omitempty" jsonschema:"true to list resolved annotations too; open ones only when omitted"`
+	Text            string   `json:"text,omitempty" jsonschema:"only annotations whose text or firing's name holds this"`
+	Sources         []string `json:"sources,omitempty" jsonschema:"manual, budgetAlert or costAlert"`
+	Categories      []string `json:"categories,omitempty" jsonschema:"business, technical or provider"`
+	Tags            []string `json:"tags,omitempty" jsonschema:"only notes carrying any of these tags"`
+	PageArg
 }
 
 func (h *handlers) listAnnotations(ctx context.Context, in ListAnnotationsInput) (Page[costfluent.Annotation], error) {
@@ -563,6 +726,7 @@ func (h *handlers) listAnnotations(ctx context.Context, in ListAnnotationsInput)
 	page := pageOrFirst(in.Page)
 	resp, err := h.client.ListAnnotations(ctx, ws, &costfluent.ListAnnotationsOptions{
 		CostReportID: in.CostReportID, StartDate: in.StartDate, EndDate: in.EndDate, IncludeResolved: in.IncludeResolved,
+		Text: in.Text, Sources: in.Sources, Categories: in.Categories, Tags: in.Tags,
 		PageOptions: costfluent.PageOptions{Page: page, Limit: pageSize},
 	})
 	if err != nil {
@@ -571,9 +735,71 @@ func (h *handlers) listAnnotations(ctx context.Context, in ListAnnotationsInput)
 	return pageOf(resp, page), nil
 }
 
+type ListChangeEventsInput struct {
+	WorkspaceArg
+	RequiredDates
+	PageArg
+}
+
+func (h *handlers) listChangeEvents(ctx context.Context, in ListChangeEventsInput) (Page[costfluent.ChangeEvent], error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return Page[costfluent.ChangeEvent]{}, err
+	}
+	page := pageOrFirst(in.Page)
+	resp, err := h.client.ListChangeEvents(ctx, ws, &costfluent.ListChangeEventsOptions{
+		StartDate: in.StartDate, EndDate: in.EndDate,
+		PageOptions: costfluent.PageOptions{Page: page, Limit: pageSize},
+	})
+	if err != nil {
+		return Page[costfluent.ChangeEvent]{}, err
+	}
+	return pageOf(resp, page), nil
+}
+
+type ListEventsInput struct {
+	Type        string `json:"type,omitempty" jsonschema:"only this event type, such as budget_alert"`
+	WorkspaceID string `json:"in_workspace_id,omitempty" jsonschema:"only this workspace's events"`
+	From        string `json:"from,omitempty" jsonschema:"the first instant, included, RFC 3339"`
+	To          string `json:"to,omitempty" jsonschema:"the first instant left out, RFC 3339"`
+	PageArg
+}
+
+func (h *handlers) listEvents(ctx context.Context, in ListEventsInput) (Page[costfluent.Event], error) {
+	from, err := instant("from", in.From)
+	if err != nil {
+		return Page[costfluent.Event]{}, err
+	}
+	to, err := instant("to", in.To)
+	if err != nil {
+		return Page[costfluent.Event]{}, err
+	}
+	page := pageOrFirst(in.Page)
+	resp, err := h.client.ListEvents(ctx, &costfluent.ListEventsOptions{
+		Type: in.Type, WorkspaceID: in.WorkspaceID, From: from, To: to,
+		PageOptions: costfluent.PageOptions{Page: page, Limit: pageSize},
+	})
+	if err != nil {
+		return Page[costfluent.Event]{}, err
+	}
+	return pageOf(resp, page), nil
+}
+
+// instant reads an optional RFC 3339 argument; empty is the zero time, which sends no bound.
+func instant(name, value string) (time.Time, error) {
+	if value == "" {
+		return time.Time{}, nil
+	}
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%s must be an RFC 3339 instant, such as 2026-11-20T12:00:00Z", name)
+	}
+	return parsed, nil
+}
+
 type ListBudgetsInput struct {
-	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"the workspace to read; a workspace token's own when omitted"`
-	Page        int    `json:"page,omitempty" jsonschema:"the page to read, from 1"`
+	WorkspaceArg
+	PageArg
 }
 
 func (h *handlers) listBudgets(ctx context.Context, in ListBudgetsInput) (Page[costfluent.Budget], error) {
@@ -589,6 +815,43 @@ func (h *handlers) listBudgets(ctx context.Context, in ListBudgetsInput) (Page[c
 	return pageOf(resp, page), nil
 }
 
+type BudgetGridInput struct {
+	BudgetID  string `json:"budget_id" jsonschema:"the budget's ID, as list_budgets names it"`
+	From      string `json:"from,omitempty" jsonschema:"a day, YYYY-MM-DD, in the first period; omitted is six periods back"`
+	Periods   int    `json:"periods,omitempty" jsonschema:"periods to show, 1 to 12; omitted is 12"`
+	VersionID string `json:"version_id,omitempty" jsonschema:"a saved version's ID, as list_budgets names it; omitted is the live amounts"`
+	WorkspaceArg
+}
+
+// getBudgetGrid reads the grid of a budget of the workspace. The grid route names the budget alone,
+// so the budget is first found in the workspace's list: a call answers for the workspace it names,
+// as every other workspace tool does.
+func (h *handlers) getBudgetGrid(ctx context.Context, in BudgetGridInput) (costfluent.BudgetGrid, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return costfluent.BudgetGrid{}, err
+	}
+	for page := 1; ; page++ {
+		resp, err := h.client.ListBudgets(ctx, ws, &costfluent.PageOptions{Page: page, Limit: pageSize})
+		if err != nil {
+			return costfluent.BudgetGrid{}, err
+		}
+		if slices.ContainsFunc(resp.Data, func(b costfluent.Budget) bool { return b.ID == in.BudgetID }) {
+			break
+		}
+		if !resp.Links.HasNextPage() || len(resp.Data) == 0 {
+			return costfluent.BudgetGrid{}, fmt.Errorf("budget %s is not in workspace %s; list_budgets names its budgets", in.BudgetID, ws)
+		}
+	}
+	grid, err := h.client.GetBudgetGrid(ctx, in.BudgetID, &costfluent.BudgetGridOptions{
+		StartDate: in.From, Periods: in.Periods, VersionID: in.VersionID,
+	})
+	if err != nil {
+		return costfluent.BudgetGrid{}, err
+	}
+	return *grid, nil
+}
+
 // anomalySeverities are the severities the API stores. It matches one case-insensitively and
 // answers any other value with an empty page, which an assistant reports as no anomalies, so the
 // tool refuses an unknown severity before it calls the API.
@@ -598,12 +861,11 @@ var errUnknownSeverity = errors.New("severity must be one of " + strings.Join(an
 	", in any case; omit it for every severity")
 
 type ListAnomaliesInput struct {
-	StartDate          string `json:"start_date,omitempty" jsonschema:"the first anomaly day, YYYY-MM-DD"`
-	EndDate            string `json:"end_date,omitempty" jsonschema:"the last anomaly day, YYYY-MM-DD"`
+	Dates
 	Severity           string `json:"severity,omitempty" jsonschema:"only anomalies of this severity: low, medium, high, critical, in any case"`
 	CloudAccountID     string `json:"cloud_account_id,omitempty" jsonschema:"only anomalies read through this Costfluent connection: its id (prv_...), the providerId an anomaly or commitment carries, not the cloud provider's account number"`
 	UnacknowledgedOnly bool   `json:"unacknowledged_only,omitempty" jsonschema:"true for open anomalies only"`
-	Page               int    `json:"page,omitempty" jsonschema:"the page to read, from 1"`
+	PageArg
 }
 
 func (h *handlers) listAnomalies(ctx context.Context, in ListAnomaliesInput) (Page[costfluent.Anomaly], error) {
@@ -627,21 +889,29 @@ func (h *handlers) listAnomalies(ctx context.Context, in ListAnomaliesInput) (Pa
 // stale as the API learns new values.
 
 type ListSavingsItemsInput struct {
-	WorkspaceID          string `json:"workspace_id,omitempty" jsonschema:"the workspace to read; a workspace token's own when omitted"`
+	WorkspaceArg
+	SavingsItemID        string `json:"savings_item_id,omitempty" jsonschema:"only this finding, read by its ID; the filters, sort and page do not apply"`
 	Tab                  string `json:"tab,omitempty" jsonschema:"only one tab of the queue: toReview, inProgress, verified or closed; every status when omitted"`
 	Source               string `json:"source,omitempty" jsonschema:"only findings from this source, such as operator, curated, billingAnalysis, kubernetesAnalysis, awsCostOptimizationHub, azureAdvisor or gcpRecommender"`
-	Kind                 string `json:"kind,omitempty" jsonschema:"only findings of this kind, such as rightsizing, idle, generational, storage, commitmentPurchase, extendedSupport, pricingTier or other"`
+	Kind                 string `json:"kind,omitempty" jsonschema:"only findings of this kind, such as rightsizing, idle, generational, storage, commitmentPurchase, extendedSupport, pricingTier, dataTransfer or other"`
 	CloudAccountID       string `json:"cloud_account_id,omitempty" jsonschema:"only findings generated through this Costfluent connection: its id (prv_...), the providerId an anomaly or commitment carries, not the cloud provider's account number"`
 	CostEstimateID       string `json:"cost_estimate_id,omitempty" jsonschema:"only findings on the resources of this cost estimate (est_...), whose resource equals, ignoring case, an id the estimate's resources were posted or applied with; another workspace's or an unknown estimate matches none"`
 	MinimumMonthlySaving string `json:"minimum_monthly_saving,omitempty" jsonschema:"only findings estimated to save at least this much a month, a decimal in each finding's own currency"`
 	Sort                 string `json:"sort,omitempty" jsonschema:"newest (the default) or largestSaving"`
-	Page                 int    `json:"page,omitempty" jsonschema:"the page to read, from 1"`
+	PageArg
 }
 
 func (h *handlers) listSavingsItems(ctx context.Context, in ListSavingsItemsInput) (Page[costfluent.SavingsItem], error) {
 	ws, err := h.workspace(in.WorkspaceID)
 	if err != nil {
 		return Page[costfluent.SavingsItem]{}, err
+	}
+	if in.SavingsItemID != "" {
+		item, err := h.client.GetSavingsItem(ctx, ws, in.SavingsItemID)
+		if err != nil {
+			return Page[costfluent.SavingsItem]{}, err
+		}
+		return Page[costfluent.SavingsItem]{Items: []costfluent.SavingsItem{*item}}, nil
 	}
 	page := pageOrFirst(in.Page)
 	resp, err := h.client.ListSavingsItems(ctx, ws, &costfluent.ListSavingsItemsOptions{
@@ -655,7 +925,7 @@ func (h *handlers) listSavingsItems(ctx context.Context, in ListSavingsItemsInpu
 }
 
 type ListCommitmentsInput struct {
-	WorkspaceID   string `json:"workspace_id,omitempty" jsonschema:"the workspace to read; a workspace token's own when omitted"`
+	WorkspaceArg
 	Provider      string `json:"provider,omitempty" jsonschema:"only commitments held through this provider, such as aws, azure or gcp"`
 	Status        string `json:"status,omitempty" jsonschema:"only commitments in this state: active, expiring, expired or unknown (no end stated)"`
 	Type          string `json:"type,omitempty" jsonschema:"only this type, in the provider's word: ReservedInstance, SavingsPlan or CommittedUseDiscount"`
@@ -664,7 +934,7 @@ type ListCommitmentsInput struct {
 	Region        string `json:"region,omitempty" jsonschema:"only commitments in this region"`
 	TermYears     int    `json:"term_years,omitempty" jsonschema:"only commitments of this term in years: 1, 3 or 5"`
 	PaymentOption string `json:"payment_option,omitempty" jsonschema:"only commitments paid this way: All Upfront, Partial Upfront or No Upfront"`
-	Page          int    `json:"page,omitempty" jsonschema:"the page to read, from 1"`
+	PageArg
 }
 
 func (h *handlers) listCommitments(ctx context.Context, in ListCommitmentsInput) (Page[costfluent.Commitment], error) {
@@ -689,11 +959,10 @@ func (h *handlers) listCommitments(ctx context.Context, in ListCommitmentsInput)
 const defaultCoverageBin = "month"
 
 type CommitmentCoverageInput struct {
-	StartDate   string `json:"start_date" jsonschema:"the first day, YYYY-MM-DD"`
-	EndDate     string `json:"end_date" jsonschema:"the last day, inclusive, YYYY-MM-DD"`
-	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"the workspace to read; a workspace token's own when omitted"`
+	RequiredDates
+	WorkspaceArg
 	Granularity string `json:"granularity,omitempty" jsonschema:"the period of each bin: day, week, month or quarter; month when omitted"`
-	Filter      string `json:"filter,omitempty" jsonschema:"a Costfluent cost filter (CQL), such as costs.provider = 'aws'"`
+	FilterArg
 }
 
 func (h *handlers) getCommitmentCoverage(ctx context.Context, in CommitmentCoverageInput) (*costfluent.CommitmentCoverage, error) {
@@ -711,11 +980,10 @@ func (h *handlers) getCommitmentCoverage(ctx context.Context, in CommitmentCover
 }
 
 type KubernetesEfficiencyInput struct {
-	StartDate   string `json:"start_date" jsonschema:"the first day, YYYY-MM-DD"`
-	EndDate     string `json:"end_date" jsonschema:"the last day, inclusive, YYYY-MM-DD"`
-	Level       string `json:"level" jsonschema:"what each row is: cluster, namespace or workload"`
-	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"the workspace to read; a workspace token's own when omitted"`
-	Filter      string `json:"filter,omitempty" jsonschema:"a Costfluent cost filter (CQL), such as costs.cluster = 'prod'"`
+	RequiredDates
+	Level string `json:"level" jsonschema:"what each row is: cluster, namespace or workload"`
+	WorkspaceArg
+	FilterArg
 }
 
 func (h *handlers) getKubernetesEfficiency(ctx context.Context, in KubernetesEfficiencyInput) (*costfluent.KubernetesEfficiency, error) {

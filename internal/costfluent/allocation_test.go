@@ -2,6 +2,10 @@ package costfluent
 
 import (
 	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"sync/atomic"
 	"testing"
 )
 
@@ -63,6 +67,41 @@ func TestGetAllocationCoverageReadsThePools(t *testing.T) {
 	}
 }
 
+// A metric pool reads its undistributed cost by reason and the groups it does not weigh; any
+// other pool reads none.
+func TestGetAllocationCoverageReadsAMetricPoolsUndistributedBreakdown(t *testing.T) {
+	c, _ := testClient(t, stub{200, `{"startDate":"2026-09-01","endDate":"2026-09-30","costBasis":"ActualCost",
+		"currencies":[{"billingCurrency":"EUR","totalCost":"60","directCost":"0","sharedCost":"60",
+		"undistributedSharedCost":"20","unallocatedCost":"20","unallocatedRecordCount":2,"recordCount":3,
+		"coverage":0.66666667,"segments":[],"pools":[{"segmentId":"seg_3","label":"GKE nodes","method":"metric",
+		"cost":"60","distributedCost":"40","residual":"0","recordCount":3,
+		"shares":[{"segmentId":"seg_1","share":"40"}],
+		"undistributed":{"unmappedLabels":"5","noUsage":"13","emptyJoinValue":"2",
+		"groupsWithoutUsage":[{"values":["c2","p2"],"cost":"13","beyondCap":false}],
+		"groupsBeyondCap":3,"beyondCapShare":0.05}},
+		{"segmentId":"seg_4","label":"","method":"proportional","cost":"0","distributedCost":"0","residual":"0",
+		"recordCount":0,"shares":[],"undistributed":null}]}]}`})
+
+	coverage, err := c.GetAllocationCoverage(context.Background(), "ws_1", "2026-09-01", "2026-09-30", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pools := coverage.Currencies[0].Pools
+	undistributed := pools[0].Undistributed
+	if undistributed == nil || undistributed.UnmappedLabels != "5" || undistributed.NoUsage != "13" ||
+		undistributed.EmptyJoinValue != "2" || undistributed.GroupsBeyondCap != 3 || undistributed.BeyondCapShare != 0.05 {
+		t.Fatalf("decoded undistributed %+v", undistributed)
+	}
+	if len(undistributed.GroupsWithoutUsage) != 1 || undistributed.GroupsWithoutUsage[0].Cost != "13" ||
+		undistributed.GroupsWithoutUsage[0].BeyondCap || len(undistributed.GroupsWithoutUsage[0].Values) != 2 ||
+		undistributed.GroupsWithoutUsage[0].Values[1] != "p2" {
+		t.Fatalf("decoded groups without usage %+v", undistributed.GroupsWithoutUsage)
+	}
+	if pools[1].Undistributed != nil {
+		t.Fatalf("a proportional pool decoded a breakdown %+v", pools[1].Undistributed)
+	}
+}
+
 func TestGetAllocationCoverageDefaultsToActualCost(t *testing.T) {
 	c, got := testClient(t, stub{200, `{"startDate":"2026-09-01","endDate":"2026-09-01","costBasis":"ActualCost","currencies":[]}`})
 
@@ -70,4 +109,117 @@ func TestGetAllocationCoverageDefaultsToActualCost(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantQuery(t, (*got)[0], "costBasis", "ActualCost")
+}
+
+func TestPreviewAllocationRuleSendsTheCandidateAndReadsEachCurrency(t *testing.T) {
+	c, got := testClient(t, stub{200, `[{"billingCurrency":"USD","movedCost":"450.00000000","movedRecordCount":10,
+		"coverageBefore":0.2,"coverageAfter":0.8,"segmentChanges":[
+		{"name":"Platform","costCentre":"CC-1","allocatedBefore":"0","allocatedAfter":"450.00000000","delta":"450.00000000"},
+		{"name":"Data","costCentre":"CC-2","allocatedBefore":"150.00000000","allocatedAfter":"0","delta":"-150.00000000"}],
+		"matchedCost":"600.00000000","claimedEarlier":[{"ruleId":"alr_1","name":"All compute","cost":"150.00000000"}]}]`})
+
+	priority := 5
+	preview, err := c.PreviewAllocationRule(context.Background(), &PreviewAllocationRuleInput{
+		StartDate: "2026-03-01", EndDate: "2026-03-31", Filter: "costs.resource_name LIKE 'web-%'",
+		SegmentID: "seg_1", Priority: &priority,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := (*got)[0]
+	wantRequest(t, g, "POST", "/v1/allocation/rules/preview")
+	for key, want := range map[string]any{
+		"workspaceId": "ws_default", "startDate": "2026-03-01", "endDate": "2026-03-31",
+		"filter": "costs.resource_name LIKE 'web-%'", "segmentId": "seg_1", "priority": float64(5),
+	} {
+		wantBody(t, g, key, want)
+	}
+	if len(preview) != 1 || preview[0].BillingCurrency != "USD" || preview[0].MovedCost != "450.00000000" ||
+		preview[0].MovedRecordCount != 10 || preview[0].CoverageAfter != 0.8 {
+		t.Fatalf("preview = %+v", preview)
+	}
+	if taken := preview[0].SegmentChanges[1]; taken.Name != "Data" || taken.Delta != "-150.00000000" {
+		t.Errorf("second segment = %+v, want Data giving up 150", taken)
+	}
+	if preview[0].MatchedCost != "600.00000000" || len(preview[0].ClaimedEarlier) != 1 ||
+		preview[0].ClaimedEarlier[0].RuleID != "alr_1" || preview[0].ClaimedEarlier[0].Cost != "150.00000000" {
+		t.Errorf("overlap = %s %+v, want 600 matched and alr_1 claiming 150", preview[0].MatchedCost, preview[0].ClaimedEarlier)
+	}
+}
+
+func TestPreviewAllocationRuleLeavesAnUnsetPriorityToTheAPI(t *testing.T) {
+	c, got := testClient(t, stub{200, `[]`})
+
+	preview, err := c.PreviewAllocationRule(context.Background(), &PreviewAllocationRuleInput{
+		WorkspaceID: "ws_1", StartDate: "2026-03-01", EndDate: "2026-03-31", Filter: "x", SegmentID: "seg_1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantBody(t, (*got)[0], "workspaceId", "ws_1")
+	if v, sent := (*got)[0].Body["priority"]; sent {
+		t.Errorf("sent priority %v, want the API's default", v)
+	}
+	if len(preview) != 0 {
+		t.Errorf("preview = %+v, want none: a rule that moves nothing in any currency", preview)
+	}
+}
+
+// A preview stores nothing, but it is a POST without an Idempotency-Key: the transport resends it
+// after a rate limit, which refuses before any endpoint runs, and never after a server error, where
+// it cannot tell the preview did not run.
+func TestAllocationAndVirtualTagPreviewsAreResentAfterARateLimitOnly(t *testing.T) {
+	previews := map[string]struct {
+		answer string
+		call   func(*Client) error
+	}{
+		"allocation rule": {`[]`, func(c *Client) error {
+			_, err := c.PreviewAllocationRule(context.Background(), &PreviewAllocationRuleInput{WorkspaceID: "ws_1"})
+			return err
+		}},
+		"virtual tag": {`{"startDate":"2026-03-01","endDate":"2026-03-31","values":[],"presentation":{}}`, func(c *Client) error {
+			_, err := c.PreviewVirtualTag(context.Background(), &PreviewVirtualTagInput{WorkspaceID: "ws_1", Key: "team"})
+			return err
+		}},
+	}
+	for name, preview := range previews {
+		for _, tc := range []struct {
+			name   string
+			status int
+			want   int32
+		}{
+			{"rate limited", http.StatusTooManyRequests, 2},
+			{"server error", http.StatusBadGateway, 1},
+		} {
+			t.Run(name+" "+tc.name, func(t *testing.T) {
+				var posts atomic.Int32
+				c := retryingClient(t, func(w http.ResponseWriter, r *http.Request) {
+					if key := r.Header.Get(idempotencyKeyHeader); key != "" {
+						t.Errorf("sent %s %q with a preview", idempotencyKeyHeader, key)
+					}
+					if posts.Add(1) == 1 {
+						w.Header().Set("Content-Type", "application/problem+json")
+						w.Header().Set("Retry-After", "1")
+						w.WriteHeader(tc.status)
+						_, _ = fmt.Fprintf(w, `{"status":%d,"title":"refused"}`, tc.status)
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, preview.answer)
+				})
+				recordSleeps(c)
+
+				err := preview.call(c)
+				if tc.status == http.StatusTooManyRequests && err != nil {
+					t.Fatalf("err = %v, want the resent preview's answer", err)
+				}
+				if tc.status == http.StatusBadGateway && !IsServerError(err) {
+					t.Fatalf("err = %v, want the server error", err)
+				}
+				if posts.Load() != tc.want {
+					t.Fatalf("POST sent %d times, want %d", posts.Load(), tc.want)
+				}
+			})
+		}
+	}
 }

@@ -82,6 +82,9 @@ const (
 	ProviderKeyAtlassian       ProviderKey = "atlassian"
 	ProviderKeySlack           ProviderKey = "slack"
 	ProviderKeyZoom            ProviderKey = "zoom"
+	ProviderKeyElevenLabs      ProviderKey = "elevenLabs"
+	ProviderKeyFireworksAi     ProviderKey = "fireworksAi"
+	ProviderKeyBigQueryTable   ProviderKey = "bigQueryTable"
 	ProviderKeyCustom          ProviderKey = "custom"
 	ProviderKeyFocusExport     ProviderKey = "focusExport"
 )
@@ -165,6 +168,9 @@ func ProviderKeys() []ProviderKey {
 		ProviderKeyAtlassian,
 		ProviderKeySlack,
 		ProviderKeyZoom,
+		ProviderKeyElevenLabs,
+		ProviderKeyFireworksAi,
+		ProviderKeyBigQueryTable,
 		ProviderKeyCustom,
 		ProviderKeyFocusExport,
 	}

@@ -19,6 +19,7 @@ import (
 
 	"github.com/costfluent/costfluent-mcp/internal/config"
 	"github.com/costfluent/costfluent-mcp/internal/costfluent"
+	"github.com/costfluent/costfluent-mcp/internal/login"
 	"github.com/costfluent/costfluent-mcp/internal/server"
 )
 
@@ -40,6 +41,10 @@ var apiAttemptTimeout = server.APIAttemptTimeout
 // rate-limit wait with the advice to narrow it.
 const maxRetryAfter = 29 * time.Second
 
+// newSession is the sign-in the server uses when COSTFLUENT_API_TOKEN is unset: the one costfluent
+// login keeps. A variable so the tests keep the developer's own sign-in out.
+var newSession = login.NewSession
+
 func main() {
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
@@ -60,13 +65,13 @@ func main() {
 }
 
 func run(ctx context.Context, getenv func(string) string, logger *slog.Logger, transport mcp.Transport) error {
-	cfg, err := config.Load(getenv)
+	auth, baseURL, credential, err := credentials(ctx, getenv)
 	if err != nil {
 		return err
 	}
 	client := costfluent.NewClient(
-		costfluent.WithAPIKey(cfg.APIToken),
-		costfluent.WithBaseURL(cfg.BaseURL),
+		auth,
+		costfluent.WithBaseURL(baseURL),
 		costfluent.WithUserAgent("costfluent-mcp/"+version),
 		costfluent.WithTimeout(apiAttemptTimeout),
 		costfluent.WithMaxRetryAfter(maxRetryAfter),
@@ -80,11 +85,38 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger, t
 		workspace = *me.WorkspaceID
 	}
 	logger.Info("serving",
-		"version", version, "api", cfg.BaseURL, "token_name", me.TokenName, "token_type", me.TokenType,
+		"version", version, "api", baseURL, "credential", credential, "token_name", me.TokenName, "token_type", me.TokenType,
 		"workspace", workspace, "tools", strings.Join(server.ToolNames(me), ","))
 	// A client closing stdin and a signal both end the session; neither is a failure.
 	if err := srv.Run(ctx, transport); err != nil && ctx.Err() == nil && !errors.Is(err, io.EOF) {
 		return err
 	}
 	return nil
+}
+
+// credentials is how the server's requests authenticate, the API they go to, and which credential
+// that is for the log: COSTFLUENT_API_TOKEN when set, else the sign-in costfluent login kept for the
+// API, whose access token each request reads as it is then, since the server outlives it. A missing
+// or refused sign-in stops the start, as a missing token does, rather than the assistant's first call.
+func credentials(ctx context.Context, getenv func(string) string) (costfluent.Option, string, string, error) {
+	if token := strings.TrimSpace(getenv(config.EnvAPIToken)); token != "" && !unexpanded(token) {
+		cfg, err := config.Load(getenv)
+		return costfluent.WithAPIKey(cfg.APIToken), cfg.BaseURL, "token", err
+	}
+	baseURL, err := config.BaseURL(getenv)
+	if err != nil {
+		return nil, "", "", err
+	}
+	session := newSession(getenv)
+	if _, err := session.AccessToken(ctx, baseURL); err != nil {
+		return nil, "", "", login.SignInError(err, baseURL)
+	}
+	return costfluent.WithHTTPClient(login.SessionClient(session, baseURL)), baseURL, "sign-in", nil
+}
+
+// unexpanded reports whether token is a reference a client passed on as written, such as
+// ${COSTFLUENT_API_TOKEN} from an entry costfluent mcp install wrote, which a client started without
+// the variable leaves unexpanded. No API token has that form, so it counts as no token.
+func unexpanded(token string) bool {
+	return strings.HasPrefix(token, "${") && strings.HasSuffix(token, "}")
 }
