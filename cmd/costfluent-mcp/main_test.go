@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/costfluent/costfluent-mcp/internal/login"
 )
 
 // serveEnv makes the test binary run main instead of the tests, so a test can start the server as
@@ -27,6 +29,13 @@ const serveEnv = "COSTFLUENT_MCP_TEST_SERVE"
 const secret = "cfk_ws_scenario-secret-never-logged"
 
 func TestMain(m *testing.M) {
+	// Every test, and the server a test starts as a child process, reads an empty sign-in rather
+	// than the developer's own; a test that needs one sets newSession itself.
+	dir, err := os.MkdirTemp("", "costfluent-mcp-test")
+	if err != nil {
+		panic(err)
+	}
+	newSession = func(func(string) string) *login.Session { return fileSession(dir, nil) }
 	if os.Getenv(serveEnv) == "1" {
 		main()
 		os.Exit(0)
@@ -105,9 +114,9 @@ func TestScenarioServesOverStdio(t *testing.T) {
 	for _, tool := range tools.Tools {
 		names = append(names, tool.Name)
 	}
-	// The docs tools, which need no capability, come with it.
-	if !slices.Equal(names, []string{"get_doc_page", "list_budgets", "search_docs"}) {
-		t.Errorf("tools %v, want list_budgets and the docs tools for a token carrying viewBudgets", names)
+	// The docs and skills tools, which need no capability, come with it.
+	if !slices.Equal(names, []string{"get_budget_grid", "get_doc_page", "get_skill", "list_budgets", "list_skills", "search_docs"}) {
+		t.Errorf("tools %v, want list_budgets, get_budget_grid and the docs and skills tools for a token carrying viewBudgets", names)
 	}
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "list_budgets"})
 	if err != nil || res.IsError {
@@ -153,6 +162,95 @@ func TestRunRefusesAMissingTokenOrABadAPI(t *testing.T) {
 	}
 }
 
+// fileSession is a sign-in kept in a file under dir, holding cred when it is not nil, with no
+// credential store, as on a machine without one.
+func fileSession(dir string, cred *login.Credential) *login.Session {
+	session := &login.Session{
+		Stores: &login.Stores{Keyring: login.FileStore{Path: dir + "/keyring.json"}, File: login.FileStore{Path: dir + "/credentials.json"}},
+		HTTP:   login.NewHTTPClient(),
+		Now:    time.Now,
+	}
+	if cred != nil {
+		if err := session.Stores.File.Save(context.Background(), cred); err != nil {
+			panic(err)
+		}
+	}
+	return session
+}
+
+// signedIn makes newSession a sign-in to apiURL whose live access token is accessToken, for the
+// test's duration.
+func signedIn(t *testing.T, apiURL, accessToken string) {
+	t.Helper()
+	saved := newSession
+	t.Cleanup(func() { newSession = saved })
+	cred := &login.Credential{Resource: apiURL, Issuer: apiURL, TokenEndpoint: apiURL + "/api/oauth/token",
+		AccessToken: accessToken, ExpiresAt: time.Now().Add(time.Hour), RefreshToken: "cf_ort_unused"}
+	session := fileSession(t.TempDir(), cred)
+	newSession = func(func(string) string) *login.Session { return session }
+}
+
+// Without COSTFLUENT_API_TOKEN the server uses the sign-in costfluent login kept for the API, and
+// says so in its log without the token.
+func TestRunUsesTheSignInWithoutAToken(t *testing.T) {
+	api := fakeAPI(t)
+	signedIn(t, api.URL, secret)
+	var log syncBuffer
+	cs := serveRunWith(t, map[string]string{"COSTFLUENT_BASE_URL": api.URL}, slog.New(slog.NewTextHandler(&log, nil)))
+
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "list_budgets"})
+	if err != nil || res.IsError {
+		t.Fatalf("list_budgets through the sign-in: %v %+v", err, res)
+	}
+	if !strings.Contains(log.String(), "credential=sign-in") || strings.Contains(log.String(), secret) {
+		t.Errorf("the log does not name the sign-in, or discloses its token:\n%s", log.String())
+	}
+}
+
+// An entry costfluent mcp install wrote holds a reference to COSTFLUENT_API_TOKEN, which a client
+// started without the variable passes on unexpanded: that is no token, so the server uses the sign-in.
+func TestCredentialsTakeAnUnexpandedReferenceForNoToken(t *testing.T) {
+	const api = "https://api.costfluent.com"
+	signedIn(t, api, secret)
+	for _, reference := range []string{"${COSTFLUENT_API_TOKEN}", " ${env:COSTFLUENT_API_TOKEN} "} {
+		env := map[string]string{"COSTFLUENT_API_TOKEN": reference}
+		_, baseURL, credential, err := credentials(context.Background(), func(k string) string { return env[k] })
+		if err != nil || baseURL != api || credential != "sign-in" {
+			t.Errorf("%q: %q, %q, %v; want the sign-in", reference, baseURL, credential, err)
+		}
+	}
+	// A token that only contains such text is a token.
+	env := map[string]string{"COSTFLUENT_API_TOKEN": "cf_org_${x}"}
+	if _, _, credential, err := credentials(context.Background(), func(k string) string { return env[k] }); err != nil || credential != "token" {
+		t.Errorf("a token: %q, %v", credential, err)
+	}
+}
+
+// A set COSTFLUENT_API_TOKEN wins over a stored sign-in, whose token the API here refuses.
+func TestRunPrefersTheTokenOverAStoredSignIn(t *testing.T) {
+	api := fakeAPI(t)
+	signedIn(t, api.URL, "cf_oat_refused")
+	var log syncBuffer
+	cs := serveRunWith(t, map[string]string{"COSTFLUENT_API_TOKEN": secret, "COSTFLUENT_BASE_URL": api.URL}, slog.New(slog.NewTextHandler(&log, nil)))
+
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "list_budgets"})
+	if err != nil || res.IsError {
+		t.Fatalf("list_budgets with the token: %v %+v", err, res)
+	}
+	if !strings.Contains(log.String(), "credential=token") {
+		t.Errorf("the log does not name the token:\n%s", log.String())
+	}
+}
+
+// With neither a token nor a sign-in the server does not start, and says how to get either.
+func TestRunWithoutATokenOrASignInNamesBoth(t *testing.T) {
+	err := run(context.Background(), func(string) string { return "" }, slog.New(slog.DiscardHandler), nil)
+	if err == nil || !strings.Contains(err.Error(), "not signed in to https://api.costfluent.com") ||
+		!strings.Contains(err.Error(), "run costfluent login") || !strings.Contains(err.Error(), "create an API token") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 // slowAPI answers GET /v1/me at once and /v1/budgets after delay.
 func slowAPI(t *testing.T, delay time.Duration) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -179,12 +277,17 @@ func slowAPI(t *testing.T, delay time.Duration) *httptest.Server {
 // to it; both stop when the test ends.
 func serveRun(t *testing.T, apiURL string) *mcp.ClientSession {
 	t.Helper()
+	return serveRunWith(t, map[string]string{"COSTFLUENT_API_TOKEN": secret, "COSTFLUENT_BASE_URL": apiURL}, slog.New(slog.DiscardHandler))
+}
+
+// serveRunWith serves run in this process with env and logger.
+func serveRunWith(t *testing.T, env map[string]string, logger *slog.Logger) *mcp.ClientSession {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	clientT, serverT := mcp.NewInMemoryTransports()
-	env := map[string]string{"COSTFLUENT_API_TOKEN": secret, "COSTFLUENT_BASE_URL": apiURL}
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, func(k string) string { return env[k] }, slog.New(slog.DiscardHandler), serverT)
+		done <- run(ctx, func(k string) string { return env[k] }, logger, serverT)
 	}()
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "test"}, nil).Connect(ctx, clientT, nil)
 	if err != nil {

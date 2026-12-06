@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -97,6 +98,34 @@ var writeCases = []writeCase{
 		wantInOK:          `"status":"active"`,
 		crossWorkspace:    map[string]any{"cost_alert_id": "cal_other", "workspace_id": otherWS},
 		crossOrganization: map[string]any{"cost_alert_id": "cal_foreign"}},
+	{name: "archive_cost_alert", capability: costfluent.CapabilityManageAlerts, destructive: true, idempotent: true,
+		args: map[string]any{"cost_alert_id": "cal_1"}, method: http.MethodPost, path: "/v1/cost-alerts/cal_1/archive",
+		wantInOK:          `"archivedAt":"2026-12-01T10:00:00Z"`,
+		crossWorkspace:    map[string]any{"cost_alert_id": "cal_other", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"cost_alert_id": "cal_foreign"}},
+	{name: "restore_cost_alert", capability: costfluent.CapabilityManageAlerts, destructive: true, idempotent: true,
+		args: map[string]any{"cost_alert_id": "cal_1"}, method: http.MethodPost, path: "/v1/cost-alerts/cal_1/restore",
+		wantInOK:          `"id":"cal_1"`,
+		crossWorkspace:    map[string]any{"cost_alert_id": "cal_other", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"cost_alert_id": "cal_foreign"}},
+	{name: "duplicate_cost_alert", capability: costfluent.CapabilityManageAlerts, reads: []costfluent.Capability{costfluent.CapabilityViewCosts},
+		args: map[string]any{"cost_alert_id": "cal_1"}, method: http.MethodPost, path: "/v1/cost-alerts/cal_1/duplicate",
+		wantInOK:          `"id":"cal_copy"`,
+		crossWorkspace:    map[string]any{"cost_alert_id": "cal_other", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"cost_alert_id": "cal_foreign"}},
+	{name: "send_cost_alert_test", capability: costfluent.CapabilityManageAlerts,
+		args: map[string]any{"cost_alert_id": "cal_1"}, method: http.MethodPost, path: "/v1/cost-alerts/cal_1/test",
+		wantInOK:          `"status":"testSent"`,
+		crossWorkspace:    map[string]any{"cost_alert_id": "cal_other", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"cost_alert_id": "cal_foreign"}},
+	{name: "mark_cost_alert_event_expected", capability: costfluent.CapabilityManageAlerts,
+		reads: []costfluent.Capability{costfluent.CapabilityUpdateCostReport}, idempotent: true,
+		args:   map[string]any{"cost_alert_id": "cal_1", "event_id": "alrt_evt_1", "note": "Black Friday load test"},
+		method: http.MethodPost, path: "/v1/cost-alerts/cal_1/events/alrt_evt_1/mark-expected",
+		body:              map[string]any{"note": "Black Friday load test"},
+		wantInOK:          `"title":"EC2 spend"`,
+		crossWorkspace:    map[string]any{"cost_alert_id": "cal_other", "event_id": "alrt_evt_other", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"cost_alert_id": "cal_foreign", "event_id": "alrt_evt_foreign"}},
 	{name: "create_dashboard", capability: costfluent.CapabilityCreateDashboard, reads: []costfluent.Capability{costfluent.CapabilityViewDashboards},
 		args:   map[string]any{"title": "Platform", "date_interval": "last30Days"},
 		method: http.MethodPost, path: "/v1/dashboards",
@@ -386,6 +415,28 @@ func TestEveryWriteToolSendsEachOptionalInputUnderItsOwnKey(t *testing.T) {
 			want: map[string]any{"name": "RDS month over month", "thresholdType": "percentageIncrease", "thresholdValue": "15",
 				"comparisonPeriod": "previousMonth", "minimumAmount": "75", "providerIds": []string{"prv_2"},
 				"filter": "costs.service = 'AmazonRDS'", "appIds": []string{"app_slack", "app_mail"}, "evaluationFrequencyMinutes": 120}},
+		sends{name: "create_cost_alert/grouped condition", tool: "create_cost_alert",
+			args: map[string]any{"name": "Any service up", "threshold_type": "condition", "threshold_value": "20", "severity": "critical",
+				"rolling_days": 7, "weekdays": []string{"saturday"}, "compare": "filter",
+				"compare_filter": "costs.service = 'AmazonRDS'", "direction": "drop", "by": "amount", "measure": "cost",
+				"group_by": []string{"Tag:team"}},
+			want: map[string]any{"name": "Any service up", "thresholdType": "condition", "thresholdValue": "20", "severity": "critical",
+				"condition": map[string]any{"rollingDays": 7, "weekdays": []string{"saturday"}, "compare": "filter",
+					"compareFilter": "costs.service = 'AmazonRDS'", "direction": "drop", "by": "amount", "measure": "cost"},
+				"groupBy": map[string]any{"dimension": "Tag", "key": "team"}}},
+		sends{name: "update_cost_alert/condition and grouping", tool: "update_cost_alert",
+			args: map[string]any{"cost_alert_id": "cal_1", "severity": "info", "clear_group_by": true,
+				"to_date": "month", "compare": "previousPeriod", "direction": "either", "by": "percent", "measure": "cost"},
+			want: map[string]any{"severity": "info", "clearGroupBy": true,
+				"condition": map[string]any{"toDate": "month", "compare": "previousPeriod", "direction": "either", "by": "percent", "measure": "cost"}}},
+		sends{name: "create_annotation/whole workspace", tool: "create_annotation",
+			args: map[string]any{"text": "Deployed api 2.4", "whole_workspace": true, "tags": []string{"release", "env:prod"},
+				"url": "https://ci.example.com/runs/42", "context": []string{"commit=3f2a9c1", " env = production "},
+				"occurred_at": "2026-11-20T15:30:00+01:00", "applies_to": "costs.provider = 'aws'"},
+			want: map[string]any{"text": "Deployed api 2.4", "wholeWorkspace": true, "costReportIds": []string{},
+				"tags": []string{"release", "env:prod"}, "url": "https://ci.example.com/runs/42",
+				"context":    []map[string]any{{"key": "commit", "value": "3f2a9c1"}, {"key": "env", "value": "production"}},
+				"occurredAt": "2026-11-20T14:30:00Z", "appliesTo": "costs.provider = 'aws'"}},
 		sends{name: "create_dashboard", tool: "create_dashboard",
 			args: map[string]any{"title": "October", "date_interval": "custom", "date_bin": "week", "start_date": "2026-10-01", "end_date": "2026-10-31"},
 			want: map[string]any{"title": "October", "dateInterval": "custom", "dateBin": "week", "startDate": "2026-10-01", "endDate": "2026-10-31"}},
@@ -610,6 +661,127 @@ func TestACreateReadBackFailureNamesTheCreatedObject(t *testing.T) {
 	}
 }
 
+// creator is a server built with opts over a fake API letting AI agents write, for a token holding
+// every capability, and refuse, after which the API is unreachable.
+func creator(t *testing.T, opts Options) (api *fakeAPI, host string, cs *mcp.ClientSession, refuse func()) {
+	t.Helper()
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: costfluent.Capabilities()}})
+	api.setAgentWrites(true)
+	client, refuse := refusableClient(t, srv.URL, tokenSecret)
+	me, err := client.GetMe(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	built, err := Build(client, me, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return api, strings.TrimPrefix(srv.URL, "http://"), connectTo(t, built), refuse
+}
+
+// A create whose object exists but whose read-back the call's deadline or an unreachable API ended
+// still names the object, and says why the way any failed call does: a deadline without asking for
+// another try, which would create the object twice, and a hosted caller without the API's address.
+// A create whose own request failed keeps the plain deadline or unreachable text, since whether the
+// object exists is unknown.
+func TestACreateWhoseReadBackDidNotFinishNamesTheCreatedObject(t *testing.T) {
+	const deadline = 300 * time.Millisecond
+	for _, tc := range []struct {
+		tool, createdID string
+		args            map[string]any
+	}{
+		{tool: "create_cost_report", createdID: "rpt_new", args: map[string]any{"title": "EC2"}},
+		{tool: "create_cost_alert", createdID: "cal_new",
+			args: map[string]any{"name": "EC2 over 1000", "threshold_type": "absolute", "threshold_value": "1000"}},
+		{tool: "create_dashboard", createdID: "dsh_new", args: map[string]any{"title": "Platform"}},
+		{tool: "add_dashboard_widget", createdID: "wdg_new",
+			args: map[string]any{"dashboard_id": "dsh_1", "title": "Monthly", "cost_report_id": reportID, "display": "chart",
+				"column": 0, "row": 0, "width": 6, "height": 4}},
+	} {
+		namesTheCreated := func(t *testing.T, res *mcp.CallToolResult) {
+			t.Helper()
+			failed(t, res)
+			if !strings.Contains(text(res), "created "+tc.createdID) || !strings.Contains(text(res), "do not create it again") {
+				t.Errorf("error %q does not name the created %s", text(res), tc.createdID)
+			}
+			if strings.Contains(text(res), "try again") {
+				t.Errorf("error %q asks for another try, which creates %s again", text(res), tc.createdID)
+			}
+		}
+
+		t.Run(tc.tool+"/deadline", func(t *testing.T) {
+			t.Parallel()
+			api, _, cs, _ := creator(t, Options{Version: "test", CallTimeout: deadline})
+			api.override = func(_ http.ResponseWriter, r *http.Request) bool {
+				if r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, "/"+tc.createdID) {
+					return false
+				}
+				<-r.Context().Done()
+				return true
+			}
+			res := call(t, cs, tc.tool, tc.args)
+			namesTheCreated(t, res)
+			if !strings.Contains(text(res), "did not finish within "+deadline.String()) {
+				t.Errorf("error %q does not say the deadline ended the read", text(res))
+			}
+			if n := len(writesOf(api.received())); n != 1 {
+				t.Errorf("%d writes, want the one create", n)
+			}
+		})
+
+		for _, hosted := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/unreachable hosted %v", tc.tool, hosted), func(t *testing.T) {
+				t.Parallel()
+				api, host, cs, refuse := creator(t, Options{Version: "test", Hosted: hosted})
+				api.override = func(w http.ResponseWriter, r *http.Request) bool {
+					if r.Method == http.MethodPost {
+						// The create reaches the API; the read-back after it finds it stopped, its
+						// connection not kept for reuse.
+						w.Header().Set("Connection", "close")
+						refuse()
+					}
+					return false
+				}
+				res := call(t, cs, tc.tool, tc.args)
+				namesTheCreated(t, res)
+				if hosted && strings.Contains(text(res), host) {
+					t.Errorf("hosted error %q names the API's address", text(res))
+				}
+				if !hosted && !strings.Contains(text(res), host) {
+					t.Errorf("stdio error %q lost the transport's own error naming %s", text(res), host)
+				}
+			})
+		}
+	}
+
+	t.Run("the create itself/deadline", func(t *testing.T) {
+		t.Parallel()
+		api, _, cs, _ := creator(t, Options{Version: "test", CallTimeout: deadline})
+		api.override = func(_ http.ResponseWriter, r *http.Request) bool {
+			if r.Method != http.MethodPost {
+				return false
+			}
+			<-r.Context().Done()
+			return true
+		}
+		res := call(t, cs, "create_cost_report", map[string]any{"title": "EC2"})
+		failed(t, res)
+		if want := (&callDeadlineError{after: deadline}).Error(); text(res) != want {
+			t.Errorf("error %q, want %q", text(res), want)
+		}
+	})
+	t.Run("the create itself/unreachable hosted", func(t *testing.T) {
+		t.Parallel()
+		_, _, cs, refuse := creator(t, Options{Version: "test", Hosted: true})
+		refuse()
+		res := call(t, cs, "create_cost_report", map[string]any{"title": "EC2"})
+		failed(t, res)
+		if text(res) != errAPIUnreachable.Error() {
+			t.Errorf("error %q, want %q", text(res), errAPIUnreachable)
+		}
+	})
+}
+
 // Every request a tool makes carries the marker, reads included, so the API's audit log names the
 // agent whatever the tool does.
 func TestEveryReadToolRequestCarriesTheMarker(t *testing.T) {
@@ -775,5 +947,54 @@ func TestSavingsItemWritesOnAClosedFindingSurfaceTheConflict(t *testing.T) {
 		if ae.Status != http.StatusConflict || ae.Code != "conflict" || !strings.Contains(ae.Detail, "closed") {
 			t.Errorf("%s: refusal %+v, want the API's 409 conflict saying the finding is closed", name, ae)
 		}
+	}
+}
+
+// A firing marked once is refused the second time: the API's 409 reaches the assistant naming
+// the conflict, so a repeated call changes nothing and reads as nothing done.
+func TestMarkCostAlertEventExpectedTwiceSurfacesTheConflict(t *testing.T) {
+	_, cs := writer(t)
+	res := call(t, cs, "mark_cost_alert_event_expected", map[string]any{"cost_alert_id": "cal_1", "event_id": markedFiring})
+	failed(t, res)
+	if ae := refusal(t, res); ae.Status != http.StatusConflict || !strings.Contains(ae.Detail, "already marked expected") {
+		t.Errorf("refusal %+v, want the API's 409 conflict saying the firing is already marked", ae)
+	}
+}
+
+// The note is a member's annotation, so a token that manages alerts without updating reports is
+// listed the tool but refused by the API, which names the missing capability.
+func TestMarkCostAlertEventExpectedWithoutUpdateCostReportIsRefusedByTheAPI(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS,
+		capabilities: []costfluent.Capability{costfluent.CapabilityManageAlerts, costfluent.CapabilityViewWorkspace}}})
+	api.setAgentWrites(true)
+	cs := session(t, srv.URL, tokenSecret)
+	res := call(t, cs, "mark_cost_alert_event_expected", map[string]any{"cost_alert_id": "cal_1", "event_id": "alrt_evt_1"})
+	failed(t, res)
+	if ae := refusal(t, res); ae.Status != http.StatusForbidden || !strings.Contains(ae.Detail, string(costfluent.CapabilityUpdateCostReport)) {
+		t.Errorf("refusal %+v, want the API's 403 naming updateCostReport", ae)
+	}
+}
+
+// A pair a command line passes is key=value, and an instant is RFC 3339; anything else is refused
+// before the API is called, naming what was wrong.
+func TestCreateAnnotationRefusesAPairWithoutAKeyAndATimeThatIsNotRFC3339(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args map[string]any
+		want string
+	}{
+		"pair without =":        {map[string]any{"text": "x", "whole_workspace": true, "context": []string{"commit"}}, `context "commit" is not key=value`},
+		"pair without a key":    {map[string]any{"text": "x", "whole_workspace": true, "context": []string{"=3f2a9c1"}}, "is not key=value"},
+		"a day, not an instant": {map[string]any{"text": "x", "whole_workspace": true, "occurred_at": "2026-11-20"}, "not an RFC 3339 instant"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, cs := writer(t)
+			res := call(t, cs, "create_annotation", tc.args)
+			if !res.IsError || !strings.Contains(text(res), tc.want) {
+				t.Fatalf("answered %s, want a refusal naming %q", text(res), tc.want)
+			}
+			if n := api.requestCount("/v1/annotations"); n != 0 {
+				t.Fatalf("called the API %d times", n)
+			}
+		})
 	}
 }

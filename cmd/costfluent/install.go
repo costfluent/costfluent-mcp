@@ -74,8 +74,10 @@ var mcpClients = map[string]mcpClient{
 	clientVSCode: {projectFile: ".vscode/mcp.json", serversKey: "servers", entry: func(command string) jsonEntry {
 		return jsonEntry{Type: "stdio", Command: command, Args: []string{}, Env: tokenFrom("${input:" + vscodeInputID + "}")}
 	}},
+	// VS Code's Copilot harness reads this file too and its reference names only "stdio" for a
+	// command; Copilot CLI takes "stdio" and "local" alike, so "local" would connect one of the two.
 	clientCopilot: {userFile: ".copilot/mcp-config.json", serversKey: "mcpServers", entry: func(command string) jsonEntry {
-		return jsonEntry{Type: "local", Command: command, Args: []string{}, Env: tokenFrom("${" + config.EnvAPIToken + "}"), Tools: []string{"*"}}
+		return jsonEntry{Type: "stdio", Command: command, Args: []string{}, Env: tokenFrom("${" + config.EnvAPIToken + "}"), Tools: []string{"*"}}
 	}},
 }
 
@@ -140,7 +142,8 @@ Clients and their files:
   cursor       ~/.cursor/mcp.json, or .cursor/mcp.json with --project
   codex        ~/.codex/config.toml, or .codex/config.toml with --project
   vscode       .vscode/mcp.json in the working directory
-  copilot      ~/.copilot/mcp-config.json, or mcp-config.json in COPILOT_HOME
+  copilot      ~/.copilot/mcp-config.json, or mcp-config.json in COPILOT_HOME; VS Code's agent
+               sessions read this file too, and do not receive the vscode entry's token prompt
 
 Flags:
   --client <client>  the client: claude-code, cursor, codex, vscode or copilot

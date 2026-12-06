@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "costfluent": {
-      "type": "local",
+      "type": "stdio",
       "command": "/opt/costfluent/bin/costfluent-mcp",
       "args": [],
       "env": {

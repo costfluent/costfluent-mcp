@@ -17,6 +17,11 @@ type BusinessMetric struct {
 	LabelColumns []string   `json:"labelColumns"`
 	CreatedAt    time.Time  `json:"createdAt"`
 	UpdatedAt    *time.Time `json:"updatedAt,omitempty"`
+	// RollUp is how the metric's days add up to a longer period: "sum", "average", "maximum",
+	// "minimum" or "last".
+	RollUp string `json:"rollUp,omitempty"`
+	// GapFill is what the metric reads on a day without a value: "none", "zero" or "carryForward".
+	GapFill string `json:"gapFill,omitempty"`
 	// ETag is the stored version this response carried, to send back with IfMatch. Empty from a
 	// list, which carries no versions.
 	ETag string `json:"-"`
@@ -144,7 +149,8 @@ type BusinessMetricImport struct {
 
 // ImportBusinessMetricValues stores up to 10,000 values, each replacing the amount the metric holds
 // for its day and labels, so sending the same values again changes nothing. One refused value
-// refuses them all.
+// refuses them all. A metric filled from a connection in the console takes no import while its
+// source stands: the API answers 409, which IsConflict reports, and stores nothing.
 func (c *Client) ImportBusinessMetricValues(ctx context.Context, workspaceID, id string, values []BusinessMetricValue) (*BusinessMetricImport, error) {
 	body := struct {
 		Values []BusinessMetricValue `json:"values"`
