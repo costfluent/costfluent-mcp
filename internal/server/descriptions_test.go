@@ -79,6 +79,8 @@ func TestInputDescriptionsListEveryValueTheContractTakes(t *testing.T) {
 		{ListCommitmentsInput{}, "Status", "CommitmentExpiryStatus", nil},
 		{KubernetesEfficiencyInput{}, "Level", "KubernetesEfficiencyLevel", nil},
 		{QueryCostsInput{}, "Granularity", "DateBin", nil},
+		{QueryCostsInput{}, "Amount", "CostAmount", nil},
+		{ReportFields{}, "Amount", "CostAmount", nil},
 		{QueryCostsInput{}, "Measure", "CostMeasure",
 			map[string]string{"normalizedUsage": "the API refuses it until a release that reads it is on prod"}},
 	} {

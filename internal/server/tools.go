@@ -163,7 +163,7 @@ func (h *handlers) tools() []toolDef {
 		{"update_cost_report", costfluent.CapabilityUpdateCostReport, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "update_cost_report",
-				Description: writeText("Change a saved cost report: only the fields given change, and every other field keeps its value." + dateIntervalNames + " Changing a setting reads the report first so its unit cost metric and comparison window stay, which needs viewCostReports (“View cost reports”) too. Needs the updateCostReport capability (“Update cost reports”)."),
+				Description: writeText("Change a saved cost report: only the fields given change." + dateIntervalNames + " Changing a setting reads the report first so its unit cost metric and comparison window stay, which needs viewCostReports (“View cost reports”) too. Needs the updateCostReport capability (“Update cost reports”)."),
 				Annotations: changes("Update cost report", true, true),
 			}, handle(h.updateCostReport))
 		}, writes},
@@ -371,7 +371,8 @@ type QueryCostsInput struct {
 	GroupingArgs
 	FilterArg
 	Measure  string `json:"measure,omitempty" jsonschema:"cost, usage (consumed quantity) or count (distinct resources); cost when omitted"`
-	Amortize *bool  `json:"amortize,omitempty" jsonschema:"true for effective cost with commitments spread over their term; the API default when omitted"`
+	Amortize *bool  `json:"amortize,omitempty" jsonschema:"true (the default) for effective cost, false for billed"`
+	Amount   string `json:"amount,omitempty" jsonschema:"billed, effective, list or contracted cost, over amortize; meta.amountUnstated names providers left out"`
 	PageArg
 	Limit int `json:"limit,omitempty" jsonschema:"rows per page, at most 5000; 500 when omitted"`
 }
@@ -410,7 +411,7 @@ func (h *handlers) queryCosts(ctx context.Context, in QueryCostsInput) (CostsRes
 	query := &costfluent.CostDataQuery{
 		CostFilterOptions: costfluent.CostFilterOptions{
 			StartDate: in.StartDate, EndDate: in.EndDate, DateInterval: interval, WorkspaceID: in.WorkspaceID,
-			Filter: in.Filter, Amortize: in.Amortize,
+			Filter: in.Filter, Amortize: in.Amortize, Amount: in.Amount,
 		},
 		Granularity: in.Granularity,
 		Measure:     in.Measure,

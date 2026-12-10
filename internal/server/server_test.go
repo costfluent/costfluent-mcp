@@ -401,7 +401,8 @@ func TestCostToolsCarryTheSettledDay(t *testing.T) {
 			reply(w, map[string]any{"links": map[string]any{"self": "/v1/costs"},
 				"data": []map[string]any{{"date": "2026-10-01", "cost": "10.00000000", "currency": "USD", "dimensions": map[string]string{}}},
 				"meta": map[string]any{"startDate": "2026-10-01", "endDate": "2026-10-31", "granularity": "day", "totalRecords": 1,
-					"totalCost": "10.00000000", "currency": "USD", "dataThrough": "2026-10-30", "settledThrough": "2026-10-29"}})
+					"totalCost": "10.00000000", "currency": "USD", "dataThrough": "2026-10-30", "settledThrough": "2026-10-29",
+					"billedThrough": []map[string]any{{"providerId": "prv_h", "providerName": "Hetzner", "providerKey": "custom", "billedThrough": "2026-09-30"}}}})
 			return true
 		}
 
@@ -413,6 +414,9 @@ func TestCostToolsCarryTheSettledDay(t *testing.T) {
 		decode(t, res, &out)
 		if out.Meta.SettledThrough == nil || *out.Meta.SettledThrough != "2026-10-29" {
 			t.Errorf("meta %+v, want settledThrough 2026-10-29", out.Meta)
+		}
+		if b := out.Meta.BilledThrough; len(b) != 1 || b[0].ProviderName != "Hetzner" || b[0].BilledThrough == nil || *b[0].BilledThrough != "2026-09-30" {
+			t.Errorf("meta billedThrough %+v, want Hetzner through 2026-09-30", b)
 		}
 	})
 
@@ -455,6 +459,20 @@ func TestQueryCostsSendsANamedRangeByName(t *testing.T) {
 	q = api.lastQuery("/v1/costs")
 	if q.Has("dateInterval") || q.Get("startDate") != "2026-09-01" || q.Get("endDate") != "2026-09-30" {
 		t.Errorf("query %v, want the custom window as its dates alone", q)
+	}
+}
+
+// An amount reaches the API as named.
+func TestQueryCostsSendsTheAmount(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+	cs := session(t, srv.URL, tokenSecret)
+
+	res := call(t, cs, "query_costs", map[string]any{"date_interval": "lastMonth", "amount": "contracted"})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	if q := api.lastQuery("/v1/costs"); q.Get("amount") != "contracted" {
+		t.Errorf("query %v, want amount=contracted", q)
 	}
 }
 
@@ -1735,6 +1753,9 @@ func TestTheAssistantIsToldTenantTextIsData(t *testing.T) {
 			if !strings.Contains(instructions, "settledThrough") {
 				t.Errorf("the instructions do not say the days after settledThrough are still arriving: %q", instructions)
 			}
+			if !strings.Contains(instructions, "billedThrough") {
+				t.Errorf("the instructions do not say a source in billedThrough has no cost after its day yet: %q", instructions)
+			}
 			if !strings.Contains(instructions, "reads and changes nothing") {
 				t.Errorf("a server serving no write tool does not say so: %q", instructions)
 			}
@@ -2107,6 +2128,20 @@ func TestGetCostReportDataReturnsAReportUnderTheBoundWhole(t *testing.T) {
 			t.Errorf("the answer %s is not the whole report", text(res))
 		}
 	})
+}
+
+// The tool takes no include_estimates, so it never asks for unbilled-day estimates and answers the
+// report's billed figures alone, whatever the report's own setting.
+func TestGetCostReportDataAsksForNoEstimates(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+	call(t, session(t, srv.URL, tokenSecret), "get_cost_report_data", map[string]any{"cost_report_id": reportID})
+	q := api.lastQuery("/v1/cost-reports/" + reportID + "/data")
+	if q == nil {
+		t.Fatal("the tool did not read the report's data")
+	}
+	if v, sent := q["includeEstimates"]; sent {
+		t.Errorf("sent includeEstimates %v, want none", v)
+	}
 }
 
 func TestGetCostReportDataLeavesOutTheOldestDateOfAReportAByteOverTheBound(t *testing.T) {

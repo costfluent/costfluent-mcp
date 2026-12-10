@@ -105,18 +105,20 @@ type ReportFields struct {
 	GroupingArgs
 	FolderID            string `json:"folder_id,omitempty" jsonschema:"the folder to file the report in"`
 	Measure             string `json:"measure,omitempty" jsonschema:"what the report counts: cost, usage (consumed quantity) or count (distinct resources)"`
-	Amortize            *bool  `json:"amortize,omitempty" jsonschema:"true for effective cost with commitments spread over their term"`
+	Amortize            *bool  `json:"amortize,omitempty" jsonschema:"true for effective cost, false for billed"`
+	Amount              string `json:"amount,omitempty" jsonschema:"billed, effective, list or contracted cost, over amortize"`
 	IncludeCredits      *bool  `json:"include_credits,omitempty" jsonschema:"whether credits count"`
 	IncludeRefunds      *bool  `json:"include_refunds,omitempty" jsonschema:"whether refunds count"`
 	IncludeTax          *bool  `json:"include_tax,omitempty" jsonschema:"whether tax counts"`
+	IncludeEstimates    *bool  `json:"include_estimates,omitempty" jsonschema:"whether the report shows the unbilled days of monthly-billed sources as an estimate"`
 	ShowForecast        *bool  `json:"show_forecast,omitempty" jsonschema:"whether the chart shows a forecast"`
 	CompareToLastPeriod *bool  `json:"compare_to_last_period,omitempty" jsonschema:"whether the report compares with the period before"`
 }
 
 // settingsGiven reports whether the call names any of the report's settings.
 func (f ReportFields) settingsGiven() bool {
-	return f.Measure != "" || f.Amortize != nil || f.IncludeCredits != nil || f.IncludeRefunds != nil ||
-		f.IncludeTax != nil || f.ShowForecast != nil || f.CompareToLastPeriod != nil
+	return f.Measure != "" || f.Amount != "" || f.Amortize != nil || f.IncludeCredits != nil || f.IncludeRefunds != nil ||
+		f.IncludeTax != nil || f.IncludeEstimates != nil || f.ShowForecast != nil || f.CompareToLastPeriod != nil
 }
 
 func (f ReportFields) settings() *costfluent.CostReportSettingsInput {
@@ -124,8 +126,8 @@ func (f ReportFields) settings() *costfluent.CostReportSettingsInput {
 		return nil
 	}
 	return &costfluent.CostReportSettingsInput{
-		Measure: f.Measure, Amortize: f.Amortize, IncludeCredits: f.IncludeCredits, IncludeRefunds: f.IncludeRefunds,
-		IncludeTax: f.IncludeTax, ShowForecast: f.ShowForecast, CompareToLastPeriod: f.CompareToLastPeriod,
+		Measure: f.Measure, Amount: f.Amount, Amortize: f.Amortize, IncludeCredits: f.IncludeCredits, IncludeRefunds: f.IncludeRefunds,
+		IncludeTax: f.IncludeTax, IncludeEstimates: f.IncludeEstimates, ShowForecast: f.ShowForecast, CompareToLastPeriod: f.CompareToLastPeriod,
 	}
 }
 
@@ -351,10 +353,43 @@ func alertGrouping(groupBy []string) (*costfluent.Grouping, error) {
 	}
 }
 
+// UnitCostArgs are what a unitCostAbove alert divides its cost by, as a report's unit cost takes them.
+type UnitCostArgs struct {
+	UnitCostMetricID string   `json:"unit_cost_metric_id,omitempty" jsonschema:"unitCostAbove's business metric (bmt_...)"`
+	UnitCostLabels   []string `json:"unit_cost_labels,omitempty" jsonschema:"pairs its metric values match, such as region=eu"`
+	UnitCostScale    *int     `json:"unit_cost_scale,omitempty" jsonschema:"units per figure: 1, 100, 1000, 1000000 or 1000000000"`
+}
+
+var errUnitCostLabel = errors.New("unit_cost_labels holds label=value pairs, such as region=eu")
+
+// labelFilter is the label filter unit_cost_labels names: one condition per label column, in the
+// order first named, its values each once.
+func (u UnitCostArgs) labelFilter() ([]costfluent.UnitCostLabelCondition, error) {
+	var filter []costfluent.UnitCostLabelCondition
+	at := map[string]int{}
+	for _, pair := range u.UnitCostLabels {
+		key, value, ok := strings.Cut(pair, "=")
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		if !ok || key == "" || value == "" {
+			return nil, errUnitCostLabel
+		}
+		i, seen := at[key]
+		if !seen {
+			i = len(filter)
+			at[key] = i
+			filter = append(filter, costfluent.UnitCostLabelCondition{Key: key})
+		}
+		if !slices.Contains(filter[i].Values, value) {
+			filter[i].Values = append(filter[i].Values, value)
+		}
+	}
+	return filter, nil
+}
+
 type CreateCostAlertInput struct {
 	WorkspaceArg
 	Name             string   `json:"name" jsonschema:"the alert's name"`
-	ThresholdType    string   `json:"threshold_type" jsonschema:"absolute (an amount), percentageIncrease (over comparison_period), budgetPercentage (month to date), tagCoverageBelow (tagged share) or condition"`
+	ThresholdType    string   `json:"threshold_type" jsonschema:"absolute (an amount), percentageIncrease (over comparison_period), budgetPercentage (month to date), tagCoverageBelow (tagged share), unitCostAbove (7-day cost per unit) or condition"`
 	ThresholdValue   string   `json:"threshold_value" jsonschema:"a decimal: an amount or a percent"`
 	ComparisonPeriod string   `json:"comparison_period,omitempty" jsonschema:"previousDay, previousWeek, previousMonth, sameDayLastMonth or previousQuarter"`
 	MinimumAmount    string   `json:"minimum_amount,omitempty" jsonschema:"the smallest increase a percent change must reach, a decimal"`
@@ -365,6 +400,7 @@ type CreateCostAlertInput struct {
 	CostAlertConditionArgs
 	GroupingArgs
 	Severity string `json:"severity,omitempty" jsonschema:"info, warning or critical"`
+	UnitCostArgs
 }
 
 func (h *handlers) createCostAlert(ctx context.Context, in CreateCostAlertInput) (*costfluent.CostAlert, error) {
@@ -376,12 +412,17 @@ func (h *handlers) createCostAlert(ctx context.Context, in CreateCostAlertInput)
 	if err != nil {
 		return nil, err
 	}
+	labels, err := in.labelFilter()
+	if err != nil {
+		return nil, err
+	}
 	return h.client.CreateCostAlert(ctx, &costfluent.CreateCostAlertInput{
 		WorkspaceID: ws, Name: in.Name, ThresholdType: in.ThresholdType, ThresholdValue: costfluent.Decimal(in.ThresholdValue),
 		ComparisonPeriod: optional(in.ComparisonPeriod), MinimumAmount: optionalDecimal(in.MinimumAmount),
 		ProviderIDs: in.ProviderIDs, Filter: optional(in.Filter), AppIDs: in.AppIDs,
 		EvaluationFrequencyMinutes: in.EvaluationFrequencyMinutes,
 		Condition:                  in.condition(), GroupBy: grouping, Severity: optional(in.Severity),
+		UnitCostMetricID: optional(in.UnitCostMetricID), UnitCostLabelFilter: labels, UnitCostScale: in.UnitCostScale,
 	})
 }
 
@@ -391,7 +432,7 @@ type UpdateCostAlertInput struct {
 	CostAlertID string `json:"cost_alert_id" jsonschema:"the cost alert to change"`
 	WorkspaceArg
 	Name             string   `json:"name,omitempty" jsonschema:"the alert's new name"`
-	ThresholdType    string   `json:"threshold_type,omitempty" jsonschema:"absolute (an amount), percentageIncrease (over comparison_period), budgetPercentage (month to date), tagCoverageBelow (tagged share) or condition"`
+	ThresholdType    string   `json:"threshold_type,omitempty" jsonschema:"absolute (an amount), percentageIncrease (over comparison_period), budgetPercentage (month to date), tagCoverageBelow (tagged share), unitCostAbove (7-day cost per unit) or condition"`
 	ThresholdValue   string   `json:"threshold_value,omitempty" jsonschema:"a decimal: an amount or a percent"`
 	ComparisonPeriod string   `json:"comparison_period,omitempty" jsonschema:"previousDay, previousWeek, previousMonth, sameDayLastMonth or previousQuarter"`
 	MinimumAmount    string   `json:"minimum_amount,omitempty" jsonschema:"the smallest increase a percent change must reach, a decimal; 0 removes it"`
@@ -403,6 +444,7 @@ type UpdateCostAlertInput struct {
 	GroupingArgs
 	ClearGroupBy bool   `json:"clear_group_by,omitempty" jsonschema:"removes the grouping"`
 	Severity     string `json:"severity,omitempty" jsonschema:"info, warning or critical"`
+	UnitCostArgs
 }
 
 func (h *handlers) updateCostAlert(ctx context.Context, in UpdateCostAlertInput) (*costfluent.CostAlert, error) {
@@ -417,12 +459,17 @@ func (h *handlers) updateCostAlert(ctx context.Context, in UpdateCostAlertInput)
 	if err != nil {
 		return nil, err
 	}
+	labels, err := in.labelFilter()
+	if err != nil {
+		return nil, err
+	}
 	input := &costfluent.UpdateCostAlertInput{
 		Name: optional(in.Name), ThresholdType: optional(in.ThresholdType), ThresholdValue: optionalDecimal(in.ThresholdValue),
 		ComparisonPeriod: optional(in.ComparisonPeriod), MinimumAmount: optionalDecimal(in.MinimumAmount),
 		Filter: optional(in.Filter), EvaluationFrequencyMinutes: in.EvaluationFrequencyMinutes,
 		Condition: in.condition(), GroupBy: grouping, ClearGroupBy: in.ClearGroupBy,
-		Severity: optional(in.Severity),
+		Severity:         optional(in.Severity),
+		UnitCostMetricID: optional(in.UnitCostMetricID), UnitCostLabelFilter: labels, UnitCostScale: in.UnitCostScale,
 	}
 	if in.ProviderIDs != nil {
 		input.ProviderIDs = &in.ProviderIDs
