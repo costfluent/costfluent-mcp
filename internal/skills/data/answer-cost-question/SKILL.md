@@ -44,6 +44,8 @@ Costfluent count credits". It reads Costfluent and changes nothing.
 
 - Give every figure with its currency, window and scope. Days after the result's settledThrough
   are still arriving: say the last days are incomplete rather than reading them as a fall.
+- A connection listed in the result's billedThrough is billed by the month: it has no cost after
+  its billedThrough day yet. Name it and that day rather than reading the missing days as a fall.
 - Spend in a currency with no exchange rate is listed under unconverted, apart from the total. Name
   it in its own currency; never add it in, convert it at a guessed rate or call it zero.
 - Missing data is "Unavailable", never zero. A group missing from one period is new or gone, not a

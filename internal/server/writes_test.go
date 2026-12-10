@@ -344,6 +344,7 @@ func lastWrite(t *testing.T, api *fakeAPI) exchange {
 var reportFlags = []struct{ input, key string }{
 	{"amortize", "amortize"}, {"include_credits", "includeCredits"}, {"include_refunds", "includeRefunds"},
 	{"include_tax", "includeTax"}, {"show_forecast", "showForecast"}, {"compare_to_last_period", "compareToLastPeriod"},
+	{"include_estimates", "includeEstimates"},
 }
 
 // Each optional input a write tool takes is sent under its own API key, so an assistant asked to
@@ -359,8 +360,8 @@ func TestEveryWriteToolSendsEachOptionalInputUnderItsOwnKey(t *testing.T) {
 	for bit := range 3 {
 		args := map[string]any{"chart_type": "line", "date_bin": "week", "date_interval": "custom", "start_date": "2026-01-01",
 			"end_date": "2026-03-31", "filter": "costs.provider = 'aws'", "folder_id": "fld_finance", "group_by": []string{"Region"},
-			"measure": "usage"}
-		settings := map[string]any{"measure": "usage"}
+			"measure": "usage", "amount": "contracted"}
+		settings := map[string]any{"measure": "usage", "amount": "contracted"}
 		for i, f := range reportFlags {
 			on := (i+1)>>bit&1 == 1
 			args[f.input] = on
@@ -429,6 +430,16 @@ func TestEveryWriteToolSendsEachOptionalInputUnderItsOwnKey(t *testing.T) {
 				"to_date": "month", "compare": "previousPeriod", "direction": "either", "by": "percent", "measure": "cost"},
 			want: map[string]any{"severity": "info", "clearGroupBy": true,
 				"condition": map[string]any{"toDate": "month", "compare": "previousPeriod", "direction": "either", "by": "percent", "measure": "cost"}}},
+		sends{name: "create_cost_alert/unit cost", tool: "create_cost_alert",
+			args: map[string]any{"name": "Cost per 1,000 requests", "threshold_type": "unitCostAbove", "threshold_value": "0.002",
+				"unit_cost_metric_id": "bmt_requests", "unit_cost_labels": []string{"region=eu", " region = us ", "tier=gold", "region=eu"},
+				"unit_cost_scale": 1000},
+			want: map[string]any{"name": "Cost per 1,000 requests", "thresholdType": "unitCostAbove", "thresholdValue": "0.002",
+				"unitCostMetricId": "bmt_requests", "unitCostLabelFilter": []map[string]any{{"key": "region", "values": []string{"eu", "us"}}, {"key": "tier", "values": []string{"gold"}}},
+				"unitCostScale": 1000}},
+		sends{name: "update_cost_alert/unit cost scale", tool: "update_cost_alert",
+			args: map[string]any{"cost_alert_id": "cal_1", "unit_cost_scale": 1000000},
+			want: map[string]any{"unitCostScale": 1000000}},
 		sends{name: "create_annotation/whole workspace", tool: "create_annotation",
 			args: map[string]any{"text": "Deployed api 2.4", "whole_workspace": true, "tags": []string{"release", "env:prod"},
 				"url": "https://ci.example.com/runs/42", "context": []string{"commit=3f2a9c1", " env = production "},
@@ -466,6 +477,30 @@ func TestUpdateBudgetKeepsTheThresholdsItDoesNotName(t *testing.T) {
 	}})
 	if got := w.header.Get("If-Match"); got != objectETag {
 		t.Errorf("If-Match %q, want the version read, %s", got, objectETag)
+	}
+}
+
+// A budget's thresholds may each name their own channels, and the API keeps a threshold's own when
+// an update sends it without a list, so adding a threshold sends every one without appIds and no
+// budget list, leaving each kept threshold's channels as they were.
+func TestUpdateBudget_AddThreshold_KeepsChannels(t *testing.T) {
+	api, cs := writer(t)
+	res := call(t, cs, "update_budget", map[string]any{"budget_id": "bud_1", "add_alert_thresholds": []string{"90"}})
+	if res.IsError {
+		t.Fatalf("refused: %s", text(res))
+	}
+	w := lastWrite(t, api)
+	if _, sent := w.body["appIds"]; sent {
+		t.Errorf("sent the budget's appIds: %v", w.body["appIds"])
+	}
+	alerts, _ := w.body["alerts"].([]any)
+	if len(alerts) == 0 {
+		t.Fatalf("sent no alerts: %v", w.body)
+	}
+	for _, a := range alerts {
+		if ids, sent := a.(map[string]any)["appIds"]; sent {
+			t.Errorf("alert %v sent appIds %v, which would replace its own channels", a, ids)
+		}
 	}
 }
 
@@ -996,5 +1031,25 @@ func TestCreateAnnotationRefusesAPairWithoutAKeyAndATimeThatIsNotRFC3339(t *test
 				t.Fatalf("called the API %d times", n)
 			}
 		})
+	}
+}
+
+// A unit cost label is a label=value pair; anything else is refused before a request is sent.
+func TestCostAlertUnitCostLabelsAreLabelValuePairs(t *testing.T) {
+	api, cs := writer(t)
+	for tool, id := range map[string]map[string]any{"create_cost_alert": {"name": "Per request"}, "update_cost_alert": {"cost_alert_id": "cal_1"}} {
+		for _, pair := range []string{"region", "=eu", "region=", " = "} {
+			args := map[string]any{"threshold_type": "unitCostAbove", "threshold_value": "0.002",
+				"unit_cost_metric_id": "bmt_requests", "unit_cost_labels": []string{pair}}
+			maps.Copy(args, id)
+			before := len(api.received())
+			res := call(t, cs, tool, args)
+			if !res.IsError || !strings.Contains(text(res), "label=value") {
+				t.Errorf("%s with label %q: %s, want a refusal", tool, pair, text(res))
+			}
+			if n := len(api.received()) - before; n != 0 {
+				t.Errorf("%s with label %q sent %d requests", tool, pair, n)
+			}
+		}
 	}
 }
