@@ -5,8 +5,9 @@ cloud cost data: costs over time, saved cost reports, budgets, anomalies, the sa
 commitments and their coverage, and Kubernetes efficiency. It runs on your
 machine, talks to your assistant over stdin and stdout, and calls the Costfluent Public API with an
 API token you give it. It reads by default. Its write tools create and change annotations, cost
-reports, budgets, cost alerts and dashboards, acknowledge anomalies and set a savings finding's
-status and owner; it offers them only once an Owner turns on **Let AI agents create and change
+reports, budgets, cost alerts, dashboards, segments, allocation rules, virtual tags and report
+subscriptions, set a team's default dashboard, send a report now, import business metric values,
+acknowledge anomalies and set a savings finding's status and owner; it offers them only once an Owner turns on **Let AI agents create and change
 objects** under **Settings**, **Organization**, and only for the write capabilities the token
 carries. No tool deletes anything or touches a cloud account.
 
@@ -83,7 +84,21 @@ API directly, so an agent that must not change anything gets a token without the
 
 ## Configure your assistant
 
-To install nothing, connect your assistant to the hosted server at `https://mcp.costfluent.com` instead and sign in, as the [MCP server guide](https://docs.costfluent.com/developers/mcp) shows. The rest of this section runs the server on your machine.
+To install nothing, connect your assistant to the hosted server at `https://mcp.costfluent.com` instead and sign in, as the [MCP server guide](https://docs.costfluent.com/developers/mcp) shows.
+
+Cursor connects to the hosted server in one click from this link, and asks you to sign in:
+
+```text
+cursor://anysphere.cursor-deeplink/mcp/install?name=costfluent&config=eyJ1cmwiOiJodHRwczovL21jcC5jb3N0Zmx1ZW50LmNvbSJ9
+```
+
+VS Code does from this one, and offers **Authenticate** among the server's actions:
+
+```text
+vscode:mcp/install?%7B%22name%22%3A%22costfluent%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fmcp.costfluent.com%22%7D
+```
+
+The rest of this section runs the server on your machine.
 
 The server reads one environment variable:
 
@@ -120,7 +135,7 @@ Cursor, in one click from the [Cursor guide](https://docs.costfluent.com/develop
 cursor://anysphere.cursor-deeplink/mcp/install?name=costfluent&config=eyJjb21tYW5kIjoiY29zdGZsdWVudC1tY3AiLCJhcmdzIjpbXSwiZW52Ijp7IkNPU1RGTFVFTlRfQVBJX1RPS0VOIjoiJHtlbnY6Q09TVEZMVUVOVF9BUElfVE9LRU59In19
 ```
 
-`costfluent-mcp` must be on the `PATH` Cursor sees, and Cursor reads the token from `COSTFLUENT_API_TOKEN` in its own environment, so start Cursor from a shell where it is set. VS Code has no such link: `costfluent mcp install --client copilot --write` adds the server to the file its agent sessions and Copilot CLI both read (https://docs.costfluent.com/developers/assistants/vscode).
+`costfluent-mcp` must be on the `PATH` Cursor sees, and Cursor reads the token from `COSTFLUENT_API_TOKEN` in its own environment, so start Cursor from a shell where it is set. VS Code has no such link for the local server, whose entry needs the token: `costfluent mcp install --client copilot --write` adds the server to the file its agent sessions and Copilot CLI both read (https://docs.costfluent.com/developers/assistants/vscode).
 
 ## Tools
 
@@ -131,10 +146,12 @@ refuses any other.
 
 | Tool | What it does | Capability |
 |---|---|---|
+| `get_workspace_context` | A workspace at a glance, best called first: connections, saved objects, the token's tools and what to call next | `viewWorkspace` (View workspaces) |
+| `search_saved_objects` | A workspace's saved objects found by the words in their names, eleven kinds | `viewCostReports` (View cost reports) |
 | `list_workspaces` | The workspaces the token can read | `viewWorkspace` (View workspaces) |
 | `query_costs` | Cost, usage or resource count over a date range or a named range, grouped and filtered | `viewCosts` (View costs) |
 | `list_cost_reports` | A workspace's saved cost reports, or with `cost_report_id` the one report | `viewCostReports` (View cost reports) |
-| `get_cost_report_data` | The numbers a saved report shows now, a report too large for one answer cut to its most recent periods | `viewCosts` (View costs) |
+| `get_cost_report_data` | The numbers a saved report shows now, a report too large for one answer cut to its most recent periods, with a console link | `viewCosts` (View costs) |
 | `get_cost_report_sql` | The SQL behind a saved report over the bucket export's columns in one engine's syntax, or why a setting cannot be written | `viewCosts` (View costs) |
 | `get_cost_report_snapshots` | The months a saved report recorded on its workspace's record day, or with `month` one of them with what has moved it since | `viewCosts` (View costs) |
 | `list_annotations` | A workspace's annotations by date: notes on its cost reports or its whole workspace and the markers budgets and cost alerts leave as they fire, by report, date range, text, source, category or tag, open ones unless resolved ones are asked for | `viewCostReports` (View cost reports) |
@@ -147,6 +164,42 @@ refuses any other.
 | `list_commitments` | Reservations, savings plans and committed use discounts with their term and utilization | `viewCosts` (View costs) |
 | `get_commitment_coverage` | Coverage, effective savings rate and unused commitment over a date range, by month unless asked otherwise | `viewCosts` (View costs) |
 | `get_kubernetes_efficiency` | Cost, idle cost and CPU and memory efficiency per cluster, namespace or workload, at most 500 rows | `viewCosts` (View costs) |
+| `get_cost_summary` | A window's total, its change, top services and cost per provider | `viewCosts` (View costs) |
+| `translate_cost_filter` | A cost filter in both spellings, CQL and its JSON document | `viewCosts` (View costs) |
+| `list_segments` | A workspace's allocation segments | `viewCostAllocation` (View cost allocation) |
+| `list_allocation_rules` | A workspace's allocation rules in the order they apply | `viewCostAllocation` (View cost allocation) |
+| `list_allocation_lookups` | A workspace's allocation lookup tables, or one by its ID with every entry | `viewCostAllocation` (View cost allocation) |
+| `get_allocation_coverage` | How much of a date range's cost the allocation rules claim | `viewCostAllocation` (View cost allocation) |
+| `preview_allocation_rule` | What an unsaved allocation rule would move, before it exists; it needs `viewCosts` too and is served with agent writes off | `viewCostAllocation` (View cost allocation) |
+| `trace_cost_line` | Which virtual tag values and which allocation rule one typed cost line gets, with a tag's draft (`manageTags` too) or an unsaved rule (`viewCosts` too) tried beside them; served with agent writes off | `viewCostAllocation` (View cost allocation) |
+| `list_virtual_tags` | A workspace's virtual tags, or one by its ID | `viewTags` (View tags) |
+| `preview_virtual_tag` | The cost per value of an unsaved virtual tag; it needs `viewCosts` too and is served with agent writes off | `manageTags` (Manage tags) |
+| `list_cost_alerts` | A workspace's cost alerts, or one by its ID | `viewCosts` (View costs) |
+| `list_dashboards` | A workspace's dashboards, or one by its ID, with console links | `viewDashboards` (View dashboards) |
+| `list_cost_report_subscriptions` | A workspace's scheduled report deliveries | `viewCostReportSubscriptions` (View report schedules) |
+| `list_cost_report_subscription_runs` | A subscription's deliveries of the last 30 days, or with `run_id` what one delivery carried, which needs `viewCosts` too | `viewCostReportSubscriptions` (View report schedules) |
+| `preview_cost_report_subscription` | What a delivery of a report would carry now, for a channel kind and language, before any subscription exists; it needs `viewCosts` and `viewCostReports` too and is served with agent writes off | `viewCostReportSubscriptions` (View report schedules) |
+| `list_delivery_channels` | The organization's notification channels, without their config; an organization token's read | `viewMembers` (View members) |
+| `list_teams` | The organization's teams with their member counts, never their members | `viewMembers` (View members) |
+| `list_saved_filters` | A workspace's saved cost filters | `viewCostReports` (View cost reports) |
+| `list_connections` | The organization's connections and their last sync | `viewProviders` (View integrations) |
+| `get_collection_status` | Each connection's cost freshness; an organization token's read | `viewProviders` (View integrations) |
+| `list_business_metrics` | A workspace's business metrics | `viewCostReports` (View cost reports) |
+| `list_business_metric_values` | A business metric's daily values | `viewCostReports` (View cost reports) |
+| `get_tag_policy` | A workspace's tag policy | `viewTags` (View tags) |
+| `get_plan_usage` | The plan, its limits and their use; an organization token's read | `viewOrganization` (View organization) |
+| `get_cost_forecast` | This month's projected cost and the months after it | `viewCosts` (View costs) |
+| `list_cost_alert_events` | A cost alert's firings | `viewCosts` (View costs) |
+| `preview_cost_alert` | What an unsaved cost alert would fire on and say, before it exists; served with agent writes off | `viewCosts` (View costs) |
+| `list_tag_keys` | The organization's tag keys; an organization token's read | `viewOrganization` (View organization) |
+| `list_cost_estimates` | A workspace's cost estimates of planned changes, or one by its ID with its resources | `viewCosts` (View costs) |
+| `get_cost_change` | Why a month's cost moved, split by service, resource, account or owner | `viewCosts` (View costs) |
+| `list_cost_movers` | A window's largest cost increases by service and account | `viewCosts` (View costs) |
+| `list_dimension_values` | One grouping slot's values with their cost | `viewCosts` (View costs) |
+| `preview_cost_report` | An unsaved report definition's numbers, with a console link to the draft | `viewCosts` (View costs) |
+| `get_cost_change_tree` | A change as risers and fallers down one to four groupings | `viewCosts` (View costs) |
+| `get_dashboard_widget_data` | A dashboard report widget's numbers, with a console link; it needs `viewCosts` too, and `viewCostReports` for a widget charting a business metric | `viewDashboards` (View dashboards) |
+| `suggest_group_by` | The groupings that explain a month's change best | `viewCosts` (View costs) |
 | `create_annotation` | Adds a note on a date or at a time to saved cost reports or the whole workspace, with tags, a link and key and value pairs | `updateCostReport` (Update cost reports) |
 | `create_cost_report` | Saves a new cost report | `createCostReport` (Create cost reports) |
 | `update_cost_report` | Changes a saved cost report, keeping what the call leaves out | `updateCostReport` (Update cost reports) |
@@ -166,6 +219,28 @@ refuses any other.
 | `acknowledge_anomaly` | Acknowledges a detected cost anomaly | `acknowledgeAnomaly` (Acknowledge anomalies) |
 | `set_savings_item_status` | Marks a savings finding accepted, implemented or declined, a decline with its reason | `respondToSavingsItem` (Respond to savings) |
 | `assign_savings_item_owner` | Sets who owns a savings finding | `manageSavingsItems` (Manage savings) |
+| `create_segment` | Creates an allocation segment, direct or shared | `manageCostAllocation` (Manage cost allocation) |
+| `update_segment` | Changes a segment's owner, product, cost centre, label or split; what it leaves out stays | `manageCostAllocation` (Manage cost allocation) |
+| `create_allocation_rule` | Creates an allocation rule, a draft unless `is_enabled` | `manageCostAllocation` (Manage cost allocation) |
+| `update_allocation_rule` | Changes or enables a rule; naming fewer than all its fields reads the rule set first, which needs `viewCostAllocation` | `manageCostAllocation` (Manage cost allocation) |
+| `reorder_allocation_rules` | Sets the order of every rule in a workspace | `manageCostAllocation` (Manage cost allocation) |
+| `create_virtual_tag` | Creates a virtual tag; reading it back needs `viewTags` | `manageTags` (Manage tags) |
+| `update_virtual_tag` | Changes a virtual tag; adding rules reads the tag first, which needs `viewTags` | `manageTags` (Manage tags) |
+| `create_cost_report_subscription` | Schedules a saved report's delivery to existing channels; reading it back needs `viewCostReportSubscriptions` | `manageCostReportSubscriptions` (Manage report schedules) |
+| `update_cost_report_subscription` | Changes a subscription; adding channels reads it first, which needs `viewCostReportSubscriptions` | `manageCostReportSubscriptions` (Manage report schedules) |
+| `activate_cost_report_subscription` | Resumes a subscription's deliveries | `manageCostReportSubscriptions` (Manage report schedules) |
+| `deactivate_cost_report_subscription` | Stops a subscription's deliveries | `manageCostReportSubscriptions` (Manage report schedules) |
+| `send_cost_report_subscription_now` | Sends a subscription once, outside its schedule; sends and resends share 10 an hour per organization | `manageCostReportSubscriptions` (Manage report schedules) |
+| `resend_cost_report_subscription_run` | Sends a run's failed deliveries again, or the run to the channels named | `manageCostReportSubscriptions` (Manage report schedules) |
+| `update_dashboard` | Changes a dashboard; what it leaves out stays | `updateDashboard` (Update dashboards) |
+| `update_dashboard_widget` | Changes a widget; what it leaves out stays | `updateDashboard` (Update dashboards) |
+| `set_default_dashboard` | Sets or unsets a workspace's default dashboard | `updateDashboard` (Update dashboards) |
+| `set_dashboard_saved_filter` | Attaches a saved filter to a dashboard, or detaches it | `updateDashboard` (Update dashboards) |
+| `set_team_default_dashboard` | Sets or removes a team's default dashboard in a workspace; the API also needs `viewDashboards` | `manageWorkspaceAccess` (Manage workspace access) |
+| `update_annotation` | Changes a note, read first with its version, which needs `viewCostReports` | `updateCostReport` (Update cost reports) |
+| `resolve_annotation` | Marks a note resolved | `updateCostReport` (Update cost reports) |
+| `reopen_annotation` | Reopens a resolved note | `updateCostReport` (Update cost reports) |
+| `import_business_metric_values` | Stores a metric's daily values; the API bounds a request's values | `manageBusinessMetrics` (Manage business metrics) |
 | `search_docs` | Searches the Costfluent documentation, in English or German, for the sections that answer a question, such as how to manage budgets with Terraform | none |
 | `get_doc_page` | Reads a page of the Costfluent documentation, or one section of it, as markdown | none |
 | `list_skills` | Lists the Costfluent agent skills built into the server, each with what it does, whether it saves something after the user agrees, and its files | none |

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -29,8 +30,11 @@ func commandName(tool string) string { return strings.ReplaceAll(tool, "_", "-")
 // loadCommands lists every tool in the registry as a command, in the registry's order. It builds a
 // server for a token carrying every capability the tools need, in an organization that lets AI
 // agents write, without asking the API, which Build never does, so help and flag parsing need no
-// token.
-func loadCommands(ctx context.Context) ([]*command, error) {
+// token. The list follows from the binary's catalog alone, so a process lists it once: a run reads it,
+// and the tests' hundreds of in-process runs share it rather than each building the server again.
+var loadCommands = sync.OnceValues(func() ([]*command, error) { return listCommands(context.Background()) })
+
+func listCommands(ctx context.Context) ([]*command, error) {
 	catalog := server.Catalog()
 	srv, err := server.Build(costfluent.NewClient(), everyCapability(), server.Options{Version: version})
 	if err != nil {
@@ -93,7 +97,7 @@ func connect(ctx context.Context, srv *mcp.Server) (*mcp.ClientSession, func(), 
 
 func run(ctx context.Context, c *cli) int {
 	if len(c.args) == 0 {
-		commands, err := loadCommands(ctx)
+		commands, err := loadCommands()
 		if err != nil {
 			return c.fail(exitFailed, err.Error())
 		}
@@ -104,7 +108,7 @@ func run(ctx context.Context, c *cli) int {
 	case "--version", "-version", "version":
 		return c.print(version + "\n")
 	}
-	commands, err := loadCommands(ctx)
+	commands, err := loadCommands()
 	if err != nil {
 		return c.fail(exitFailed, err.Error())
 	}
@@ -442,6 +446,8 @@ func placeholder(k kind) string {
 		return "number"
 	case kindBool:
 		return "true|false"
+	case kindJSON:
+		return "json array"
 	}
 	return "string"
 }

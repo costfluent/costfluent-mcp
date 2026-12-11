@@ -95,45 +95,61 @@ func annotationContext(pairs []string) ([]costfluent.AnnotationContextEntry, err
 	return entries, nil
 }
 
-// ReportFields are a cost report's definition as a create or an update takes it. A field left out
-// is the API's default on a create and the report's own on an update.
-type ReportFields struct {
-	ChartType string `json:"chart_type,omitempty" jsonschema:"line, bar, stackedBar, area, pie or table; a new report draws stackedBar"`
-	DateBin   string `json:"date_bin,omitempty" jsonschema:"the period of each point: day, week, month, quarter, or cumulative for daily points that each carry the window's running total"`
+// ReportDefinition is a cost report's definition as a create, an update or a preview takes it. A
+// field left out is the API's default on a create or a preview and the report's own on an update.
+type ReportDefinition struct {
+	ChartType string `json:"chart_type,omitempty" jsonschema:"line, bar, stackedBar, area, pie or table; stackedBar when new"`
+	DateBin   string `json:"date_bin,omitempty" jsonschema:"day, week, month, quarter, or cumulative for a daily running total"`
 	DateRange
 	FilterArg
 	GroupingArgs
-	FolderID            string `json:"folder_id,omitempty" jsonschema:"the folder to file the report in"`
-	Measure             string `json:"measure,omitempty" jsonschema:"what the report counts: cost, usage (consumed quantity) or count (distinct resources)"`
+	Measure             string `json:"measure,omitempty" jsonschema:"cost, usage (consumed quantity) or count (resources, or count_of)"`
+	CountOf             string `json:"count_of,omitempty" jsonschema:"for measure count, what to count instead of resources, written as group_by: SubAccount, Tag:<key>"`
 	Amortize            *bool  `json:"amortize,omitempty" jsonschema:"true for effective cost, false for billed"`
 	Amount              string `json:"amount,omitempty" jsonschema:"billed, effective, list or contracted cost, over amortize"`
 	IncludeCredits      *bool  `json:"include_credits,omitempty" jsonschema:"whether credits count"`
 	IncludeRefunds      *bool  `json:"include_refunds,omitempty" jsonschema:"whether refunds count"`
 	IncludeTax          *bool  `json:"include_tax,omitempty" jsonschema:"whether tax counts"`
-	IncludeEstimates    *bool  `json:"include_estimates,omitempty" jsonschema:"whether the report shows the unbilled days of monthly-billed sources as an estimate"`
-	ShowForecast        *bool  `json:"show_forecast,omitempty" jsonschema:"whether the chart shows a forecast"`
-	CompareToLastPeriod *bool  `json:"compare_to_last_period,omitempty" jsonschema:"whether the report compares with the period before"`
+	IncludeEstimates    *bool  `json:"include_estimates,omitempty" jsonschema:"whether to show monthly-billed sources' unbilled days as an estimate"`
+	ShowForecast        *bool  `json:"show_forecast,omitempty" jsonschema:"whether to show a forecast"`
+	CompareToLastPeriod *bool  `json:"compare_to_last_period,omitempty" jsonschema:"whether to show a comparison"`
+	ComparisonMode      string `json:"comparison_mode,omitempty" jsonschema:"turns the comparison on with previousPeriod or samePeriodLastYear"`
+	UnitCostMetricID    string `json:"unit_cost_metric_id,omitempty" jsonschema:"a business metric to divide by, from list_business_metrics"`
+}
+
+// ReportFields are a saved report's definition and the folder it is filed in.
+type ReportFields struct {
+	ReportDefinition
+	FolderID string `json:"folder_id,omitempty" jsonschema:"the folder to file the report in"`
 }
 
 // settingsGiven reports whether the call names any of the report's settings.
-func (f ReportFields) settingsGiven() bool {
-	return f.Measure != "" || f.Amount != "" || f.Amortize != nil || f.IncludeCredits != nil || f.IncludeRefunds != nil ||
-		f.IncludeTax != nil || f.IncludeEstimates != nil || f.ShowForecast != nil || f.CompareToLastPeriod != nil
+func (f ReportDefinition) settingsGiven() bool {
+	return f.Measure != "" || f.CountOf != "" || f.Amount != "" || f.Amortize != nil || f.IncludeCredits != nil || f.IncludeRefunds != nil ||
+		f.IncludeTax != nil || f.IncludeEstimates != nil || f.ShowForecast != nil || f.CompareToLastPeriod != nil ||
+		f.ComparisonMode != "" || f.UnitCostMetricID != ""
 }
 
-func (f ReportFields) settings() *costfluent.CostReportSettingsInput {
+func (f ReportDefinition) settings() *costfluent.CostReportSettingsInput {
 	if !f.settingsGiven() {
 		return nil
 	}
+	compare := f.CompareToLastPeriod
+	if compare == nil && f.ComparisonMode != "" {
+		// Choosing what to compare with turns the comparison on, as the console's picker does.
+		on := true
+		compare = &on
+	}
 	return &costfluent.CostReportSettingsInput{
-		Measure: f.Measure, Amount: f.Amount, Amortize: f.Amortize, IncludeCredits: f.IncludeCredits, IncludeRefunds: f.IncludeRefunds,
-		IncludeTax: f.IncludeTax, IncludeEstimates: f.IncludeEstimates, ShowForecast: f.ShowForecast, CompareToLastPeriod: f.CompareToLastPeriod,
+		Measure: f.Measure, CountOf: countOf(f.CountOf), Amount: f.Amount, Amortize: f.Amortize, IncludeCredits: f.IncludeCredits, IncludeRefunds: f.IncludeRefunds,
+		IncludeTax: f.IncludeTax, IncludeEstimates: f.IncludeEstimates, ShowForecast: f.ShowForecast, CompareToLastPeriod: compare,
+		ComparisonMode: f.ComparisonMode, UnitCostMetricID: optional(f.UnitCostMetricID),
 	}
 }
 
 // groupBy is the grouping the call names, or nil when it names none: an empty grouping asks the API
 // for one total, which only a call that says so should get.
-func (f ReportFields) groupBy() []costfluent.Grouping {
+func (f ReportDefinition) groupBy() []costfluent.Grouping {
 	if f.GroupBy == nil {
 		return nil
 	}
@@ -159,7 +175,7 @@ func (h *handlers) createCostReport(ctx context.Context, in CreateCostReportInpu
 }
 
 type UpdateCostReportInput struct {
-	CostReportID string `json:"cost_report_id" jsonschema:"the saved report to change, as list_cost_reports names it"`
+	CostReportID string `json:"cost_report_id" jsonschema:"the report to change, from list_cost_reports"`
 	WorkspaceArg
 	Title string `json:"title,omitempty" jsonschema:"the report's new title"`
 	ReportFields
@@ -187,10 +203,20 @@ func (h *handlers) updateCostReport(ctx context.Context, in UpdateCostReportInpu
 			return nil, err
 		}
 		held := current.Settings
-		input.Settings.UnitCostMetricID = held.UnitCostMetricID
-		input.Settings.UnitCostLabelFilter = held.UnitCostLabelFilter
-		input.Settings.ComparisonStartDate = held.ComparisonStartDate
-		input.Settings.ComparisonEndDate = held.ComparisonEndDate
+		if in.UnitCostMetricID == "" {
+			input.Settings.UnitCostMetricID = held.UnitCostMetricID
+			input.Settings.UnitCostLabelFilter = held.UnitCostLabelFilter
+		}
+		// What a count counts is taken as sent too, and refused beside any other measure, so it goes
+		// back only while the report still counts.
+		if in.CountOf == "" && (in.Measure == costfluent.MeasureCount || in.Measure == "" && held.Measure == costfluent.MeasureCount) {
+			input.Settings.CountOf = held.CountOf
+		}
+		// A report compares with a fixed window before its mode, so a mode the call names drops it.
+		if in.ComparisonMode == "" {
+			input.Settings.ComparisonStartDate = held.ComparisonStartDate
+			input.Settings.ComparisonEndDate = held.ComparisonEndDate
+		}
 		opts = append(opts, costfluent.IfMatch(current.ETag))
 	}
 	return h.client.UpdateCostReport(ctx, ws, in.CostReportID, input, opts...)
@@ -340,7 +366,7 @@ func (c CostAlertConditionArgs) condition() *costfluent.CostAlertCondition {
 
 var errOneAlertGrouping = errors.New("a cost alert is evaluated per group of one grouping: group_by names one")
 
-// alertGrouping is the one grouping a condition alert's group_by names, parsed as a report's.
+// alertGrouping is the one grouping a condition or anomaly alert's group_by names, parsed as a report's.
 func alertGrouping(groupBy []string) (*costfluent.Grouping, error) {
 	switch len(groupBy) {
 	case 0:
@@ -389,8 +415,8 @@ func (u UnitCostArgs) labelFilter() ([]costfluent.UnitCostLabelCondition, error)
 type CreateCostAlertInput struct {
 	WorkspaceArg
 	Name             string   `json:"name" jsonschema:"the alert's name"`
-	ThresholdType    string   `json:"threshold_type" jsonschema:"absolute (an amount), percentageIncrease (over comparison_period), budgetPercentage (month to date), tagCoverageBelow (tagged share), unitCostAbove (7-day cost per unit) or condition"`
-	ThresholdValue   string   `json:"threshold_value" jsonschema:"a decimal: an amount or a percent"`
+	ThresholdType    string   `json:"threshold_type" jsonschema:"absolute (an amount), percentageIncrease (over comparison_period), budgetPercentage (month to date), tagCoverageBelow (tagged share), unitCostAbove (7-day cost per unit), condition or anomaly"`
+	ThresholdValue   string   `json:"threshold_value" jsonschema:"a decimal: an amount or a percent; 0 or more for anomaly"`
 	ComparisonPeriod string   `json:"comparison_period,omitempty" jsonschema:"previousDay, previousWeek, previousMonth, sameDayLastMonth or previousQuarter"`
 	MinimumAmount    string   `json:"minimum_amount,omitempty" jsonschema:"the smallest increase a percent change must reach, a decimal"`
 	ProviderIDs      []string `json:"provider_ids,omitempty" jsonschema:"the connections (prv_...) watched; every one when omitted"`
@@ -432,8 +458,8 @@ type UpdateCostAlertInput struct {
 	CostAlertID string `json:"cost_alert_id" jsonschema:"the cost alert to change"`
 	WorkspaceArg
 	Name             string   `json:"name,omitempty" jsonschema:"the alert's new name"`
-	ThresholdType    string   `json:"threshold_type,omitempty" jsonschema:"absolute (an amount), percentageIncrease (over comparison_period), budgetPercentage (month to date), tagCoverageBelow (tagged share), unitCostAbove (7-day cost per unit) or condition"`
-	ThresholdValue   string   `json:"threshold_value,omitempty" jsonschema:"a decimal: an amount or a percent"`
+	ThresholdType    string   `json:"threshold_type,omitempty" jsonschema:"absolute (an amount), percentageIncrease (over comparison_period), budgetPercentage (month to date), tagCoverageBelow (tagged share), unitCostAbove (7-day cost per unit), condition or anomaly"`
+	ThresholdValue   string   `json:"threshold_value,omitempty" jsonschema:"a decimal: an amount or a percent; 0 or more for anomaly"`
 	ComparisonPeriod string   `json:"comparison_period,omitempty" jsonschema:"previousDay, previousWeek, previousMonth, sameDayLastMonth or previousQuarter"`
 	MinimumAmount    string   `json:"minimum_amount,omitempty" jsonschema:"the smallest increase a percent change must reach, a decimal; 0 removes it"`
 	ProviderIDs      []string `json:"provider_ids,omitempty" jsonschema:"the connections (prv_...) to watch instead, at least one"`
@@ -712,4 +738,594 @@ func (h *handlers) assignSavingsItemOwner(ctx context.Context, in AssignSavingsI
 		return nil, err
 	}
 	return h.client.AssignSavingsItemOwner(ctx, ws, in.SavingsItemID, in.Owner)
+}
+
+// SegmentFields are a segment's owner and cost centre, or a shared one's label and split.
+type SegmentFields struct {
+	TeamID       string           `json:"team_id,omitempty" jsonschema:"the owning team's ID; or team_label"`
+	TeamLabel    string           `json:"team_label,omitempty" jsonschema:"the owner's name where no team is set up"`
+	Product      string           `json:"product,omitempty" jsonschema:"the product it is for"`
+	CostCentre   string           `json:"cost_centre,omitempty" jsonschema:"the cost centre it charges"`
+	Label        *string          `json:"label,omitempty" jsonschema:"a shared segment's name"`
+	SplitMethod  string           `json:"split_method,omitempty" jsonschema:"a shared segment's split: proportional, even or percent"`
+	SplitTargets []SplitTargetArg `json:"split_targets,omitempty" jsonschema:"the direct segments an even or percent split shares to"`
+}
+
+// SplitTargetArg is one direct segment a split gives a share to.
+type SplitTargetArg struct {
+	SegmentID string   `json:"segment_id" jsonschema:"a direct segment of the workspace"`
+	Percent   *float64 `json:"percent,omitempty" jsonschema:"a percent split's share, above 0 and at most 100"`
+}
+
+func (f SegmentFields) split() *costfluent.SegmentSplit {
+	if f.SplitMethod == "" && f.SplitTargets == nil {
+		return nil
+	}
+	split := &costfluent.SegmentSplit{Method: f.SplitMethod}
+	for _, t := range f.SplitTargets {
+		split.Targets = append(split.Targets, costfluent.SegmentSplitTarget{SegmentID: t.SegmentID, Percent: t.Percent})
+	}
+	return split
+}
+
+type CreateSegmentInput struct {
+	WorkspaceArg
+	IsShared bool `json:"is_shared,omitempty" jsonschema:"true for a shared pool, which takes label and split, not an owner"`
+	SegmentFields
+}
+
+func (h *handlers) createSegment(ctx context.Context, in CreateSegmentInput) (*costfluent.Segment, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	label := ""
+	if in.Label != nil {
+		label = *in.Label
+	}
+	return h.client.CreateSegment(ctx, &costfluent.CreateSegmentInput{
+		WorkspaceID: ws, TeamID: optional(in.TeamID), TeamLabel: optional(in.TeamLabel), Product: in.Product, CostCentre: in.CostCentre,
+		IsShared: in.IsShared, Label: label, Split: in.split(),
+	})
+}
+
+type UpdateSegmentInput struct {
+	SegmentID string `json:"segment_id" jsonschema:"the segment to change, as list_segments names it"`
+	WorkspaceArg
+	SegmentFields
+}
+
+func (h *handlers) updateSegment(ctx context.Context, in UpdateSegmentInput) (*costfluent.Segment, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	input := &costfluent.UpdateSegmentInput{
+		TeamID: optional(in.TeamID), TeamLabel: optional(in.TeamLabel), Product: in.Product, CostCentre: in.CostCentre,
+		Label: in.Label, Split: in.split(),
+	}
+	if reflect.ValueOf(*input).IsZero() {
+		return nil, errNothingToChange
+	}
+	return h.client.UpdateSegment(ctx, ws, in.SegmentID, input)
+}
+
+// defaultRulePriority is the priority a rule takes when the call names none, the API's own
+// default for a preview, so a created rule ranks where its preview ranked it.
+const defaultRulePriority = 100
+
+type CreateAllocationRuleInput struct {
+	Name      string `json:"name" jsonschema:"the rule's name"`
+	Filter    string `json:"filter" jsonschema:"a Costfluent cost filter (CQL), such as costs.provider = 'aws' AND costs.service = 'AmazonEC2'"`
+	SegmentID string `json:"segment_id" jsonschema:"the segment it allocates them to, as list_segments names it"`
+	Priority  *int   `json:"priority,omitempty" jsonschema:"its place among the saved rules, lower first; 100 when omitted"`
+	IsEnabled bool   `json:"is_enabled,omitempty" jsonschema:"true to move cost at once; a draft otherwise"`
+	WorkspaceArg
+}
+
+func (h *handlers) createAllocationRule(ctx context.Context, in CreateAllocationRuleInput) (*costfluent.AllocationRule, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	priority := defaultRulePriority
+	if in.Priority != nil {
+		priority = *in.Priority
+	}
+	return h.client.CreateAllocationRule(ctx, &costfluent.CreateAllocationRuleInput{
+		WorkspaceID: ws, Name: in.Name, Priority: priority, Filter: in.Filter, SegmentID: in.SegmentID, IsEnabled: in.IsEnabled,
+	})
+}
+
+type UpdateAllocationRuleInput struct {
+	AllocationRuleID string `json:"allocation_rule_id" jsonschema:"the rule to change, as list_allocation_rules names it"`
+	Name             string `json:"name,omitempty" jsonschema:"the rule's new name"`
+	Filter           string `json:"filter,omitempty" jsonschema:"a Costfluent cost filter (CQL), such as costs.provider = 'aws' AND costs.service = 'AmazonEC2'"`
+	SegmentID        string `json:"segment_id,omitempty" jsonschema:"the segment it allocates to instead"`
+	Priority         *int   `json:"priority,omitempty" jsonschema:"its new place, lower first"`
+	IsEnabled        *bool  `json:"is_enabled,omitempty" jsonschema:"true to enable it, false to make it a draft again"`
+	WorkspaceArg
+}
+
+func (h *handlers) updateAllocationRule(ctx context.Context, in UpdateAllocationRuleInput) (*costfluent.AllocationRule, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if in.Name == "" && in.Filter == "" && in.SegmentID == "" && in.Priority == nil && in.IsEnabled == nil {
+		return nil, errNothingToChange
+	}
+	input := &costfluent.UpdateAllocationRuleInput{Name: in.Name, Filter: in.Filter, SegmentID: in.SegmentID}
+	if in.Priority != nil {
+		input.Priority = *in.Priority
+	}
+	if in.IsEnabled != nil {
+		input.IsEnabled = *in.IsEnabled
+	}
+	if in.Name == "" || in.Filter == "" || in.SegmentID == "" || in.Priority == nil || in.IsEnabled == nil {
+		// The PUT replaces the rule and the SDK sends every field, so what the call does not name
+		// goes back as the rule holds it. No single-rule read exists, so the list is the read.
+		rules, err := h.client.ListAllocationRules(ctx, ws)
+		if err != nil {
+			return nil, err
+		}
+		i := slices.IndexFunc(rules, func(r costfluent.AllocationRule) bool { return r.ID == in.AllocationRuleID })
+		if i < 0 {
+			return nil, fmt.Errorf("the workspace has no allocation rule %s; list_allocation_rules names its rules", in.AllocationRuleID)
+		}
+		held := rules[i]
+		input.Name = cmp.Or(input.Name, held.Name)
+		input.Filter = cmp.Or(input.Filter, held.Filter)
+		input.SegmentID = cmp.Or(input.SegmentID, held.SegmentID)
+		if in.Priority == nil {
+			input.Priority = held.Priority
+		}
+		if in.IsEnabled == nil {
+			input.IsEnabled = held.IsEnabled
+		}
+	}
+	return h.client.UpdateAllocationRule(ctx, ws, in.AllocationRuleID, input)
+}
+
+type ReorderAllocationRulesInput struct {
+	RuleIDs []string `json:"rule_ids" jsonschema:"every rule of the workspace once, first applied first"`
+	WorkspaceArg
+}
+
+// AllocationRules is a workspace's rules in the order they apply.
+type AllocationRules struct {
+	Rules []costfluent.AllocationRule `json:"rules"`
+}
+
+func (h *handlers) reorderAllocationRules(ctx context.Context, in ReorderAllocationRulesInput) (AllocationRules, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return AllocationRules{}, err
+	}
+	rules, err := h.client.ReorderAllocationRules(ctx, &costfluent.ReorderAllocationRulesInput{WorkspaceID: ws, RuleIDs: in.RuleIDs})
+	if err != nil {
+		return AllocationRules{}, err
+	}
+	return AllocationRules{Rules: rules}, nil
+}
+
+type CreateVirtualTagInput struct {
+	VirtualTagDefinition
+	Description  string `json:"description,omitempty" jsonschema:"what the tag is for"`
+	DefaultValue string `json:"default_value,omitempty" jsonschema:"the value of cost nothing else gives one"`
+	WorkspaceArg
+}
+
+func (h *handlers) createVirtualTag(ctx context.Context, in CreateVirtualTagInput) (*costfluent.VirtualTag, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	keys := in.CollapsedTagKeys
+	if keys == nil {
+		keys = []string{}
+	}
+	return h.client.CreateVirtualTag(ctx, &costfluent.CreateVirtualTagInput{
+		WorkspaceID: ws, Key: in.Key, Description: optional(in.Description), DefaultValue: optional(in.DefaultValue),
+		CollapsedTagKeys: keys, Rules: in.rules(), ValueMap: in.valueMap(),
+	})
+}
+
+type UpdateVirtualTagInput struct {
+	VirtualTagID     string              `json:"virtual_tag_id" jsonschema:"the tag to change, as list_virtual_tags names it"`
+	Key              string              `json:"key,omitempty" jsonschema:"the tag's new key"`
+	Description      string              `json:"description,omitempty" jsonschema:"what the tag is for"`
+	DefaultValue     string              `json:"default_value,omitempty" jsonschema:"the value of cost nothing else gives one"`
+	CollapsedTagKeys []string            `json:"collapsed_tag_keys,omitempty" jsonschema:"provider tag keys read first, in order, replacing the tag's"`
+	AddRules         []VirtualTagRuleArg `json:"add_rules,omitempty" jsonschema:"rules to try after the tag's own, in order"`
+	WorkspaceArg
+}
+
+func (h *handlers) updateVirtualTag(ctx context.Context, in UpdateVirtualTagInput) (*costfluent.VirtualTag, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	input := &costfluent.UpdateVirtualTagInput{
+		WorkspaceID: ws, Key: optional(in.Key), Description: optional(in.Description), DefaultValue: optional(in.DefaultValue),
+	}
+	if in.CollapsedTagKeys != nil {
+		input.CollapsedTagKeys = &in.CollapsedTagKeys
+	}
+	if in.Key == "" && in.Description == "" && in.DefaultValue == "" && in.CollapsedTagKeys == nil && len(in.AddRules) == 0 {
+		return nil, errNothingToChange
+	}
+	var opts []costfluent.RequestOption
+	if len(in.AddRules) > 0 {
+		// A rules list replaces the tag's, so it goes with every rule the tag holds, then the new
+		// ones, under the version read: a tag changed in between is refused, not overwritten.
+		current, err := h.client.GetVirtualTag(ctx, ws, in.VirtualTagID)
+		if err != nil {
+			return nil, err
+		}
+		rules := slices.Clone(current.Rules)
+		for _, r := range in.AddRules {
+			rules = append(rules, costfluent.VirtualTagRule{Value: r.Value, Filter: r.Filter})
+		}
+		input.Rules = &rules
+		opts = append(opts, costfluent.IfMatch(current.ETag))
+	}
+	return h.client.UpdateVirtualTag(ctx, in.VirtualTagID, input, opts...)
+}
+
+type CreateCostReportSubscriptionInput struct {
+	CostReportID string   `json:"cost_report_id" jsonschema:"the saved report it delivers, as list_cost_reports names it"`
+	Name         string   `json:"name" jsonschema:"the subscription's name"`
+	ScheduleType string   `json:"schedule_type" jsonschema:"daily, weekdays, weekly, monthly or onDemand"`
+	DeliveryHour *int     `json:"delivery_hour,omitempty" jsonschema:"the hour it sends, 0 to 23"`
+	TimeZone     string   `json:"time_zone,omitempty" jsonschema:"an IANA time zone, such as Europe/Berlin"`
+	AppIDs       []string `json:"app_ids" jsonschema:"the channels it delivers to, as list_delivery_channels names them"`
+	ScheduleDayArgs
+	Blocks []SubscriptionBlockArg `json:"blocks,omitempty" jsonschema:"the message's sections in order; the fixed summary, top groups and alerts when omitted"`
+	WorkspaceArg
+}
+
+// ScheduleDayArgs are the day a weekly or monthly subscription sends on; the API refuses a day its
+// schedule type does not take.
+type ScheduleDayArgs struct {
+	DayOfWeek   string `json:"day_of_week,omitempty" jsonschema:"weekly: the weekday (monday when never set); monthly: week_of_month's weekday"`
+	DayOfMonth  *int   `json:"day_of_month,omitempty" jsonschema:"monthly: the day, 1 to 28 (the 1st when never set)"`
+	WeekOfMonth string `json:"week_of_month,omitempty" jsonschema:"monthly instead of day_of_month: first, second, third, fourth or last, with day_of_week"`
+}
+
+// SubscriptionBlockArg is one section of a delivery; each kind takes only its own options.
+type SubscriptionBlockArg struct {
+	Kind       string   `json:"kind" jsonschema:"summary, topGroups, changes, alerts, text or divider"`
+	Limit      *int     `json:"limit,omitempty" jsonschema:"topGroups or changes: rows, 5 to 50"`
+	GroupBy    []string `json:"group_by,omitempty" jsonschema:"changes: one to three groupings, as group_by elsewhere"`
+	MinAmount  string   `json:"min_amount,omitempty" jsonschema:"changes: the smallest movement kept, in the report's currency"`
+	MinPercent string   `json:"min_percent,omitempty" jsonschema:"changes: the smallest movement kept, a percent"`
+	Direction  string   `json:"direction,omitempty" jsonschema:"changes: both, increases or decreases"`
+	Layout     string   `json:"layout,omitempty" jsonschema:"changes: tree or table"`
+	Text       string   `json:"text,omitempty" jsonschema:"text: up to 1,000 characters; {report}, {subscription}, {period}, {total}, {change} and {dataThrough} are filled in"`
+}
+
+func subscriptionBlocks(args []SubscriptionBlockArg) []costfluent.CostReportSubscriptionBlock {
+	blocks := make([]costfluent.CostReportSubscriptionBlock, 0, len(args))
+	for _, b := range args {
+		block := costfluent.CostReportSubscriptionBlock{Kind: b.Kind, Limit: b.Limit, MinAmount: optionalDecimal(b.MinAmount),
+			MinPercent: optionalDecimal(b.MinPercent), Direction: b.Direction, Layout: b.Layout, Text: b.Text}
+		if len(b.GroupBy) > 0 {
+			block.GroupBy = groupings(b.GroupBy)
+		}
+		blocks = append(blocks, block)
+	}
+	return blocks
+}
+
+func (h *handlers) createCostReportSubscription(ctx context.Context, in CreateCostReportSubscriptionInput) (*costfluent.CostReportSubscription, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return h.client.CreateCostReportSubscription(ctx, &costfluent.CreateCostReportSubscriptionInput{
+		WorkspaceID: ws, CostReportID: in.CostReportID, Name: in.Name, ScheduleType: in.ScheduleType,
+		DeliveryHour: in.DeliveryHour, TimeZone: in.TimeZone, AppIDs: in.AppIDs,
+		DayOfWeek: in.DayOfWeek, DayOfMonth: in.DayOfMonth, WeekOfMonth: in.WeekOfMonth, Blocks: subscriptionBlocks(in.Blocks),
+	})
+}
+
+type UpdateCostReportSubscriptionInput struct {
+	SubscriptionID string   `json:"subscription_id" jsonschema:"the subscription to change, as list_cost_report_subscriptions names it"`
+	Name           string   `json:"name,omitempty" jsonschema:"its new name"`
+	ScheduleType   string   `json:"schedule_type,omitempty" jsonschema:"daily, weekdays, weekly, monthly or onDemand"`
+	DeliveryHour   *int     `json:"delivery_hour,omitempty" jsonschema:"the hour it sends, 0 to 23"`
+	TimeZone       string   `json:"time_zone,omitempty" jsonschema:"an IANA time zone, such as Europe/Berlin"`
+	AddAppIDs      []string `json:"add_app_ids,omitempty" jsonschema:"channels added beside its own"`
+	ScheduleDayArgs
+	Blocks      []SubscriptionBlockArg `json:"blocks,omitempty" jsonschema:"the message's sections in order, replacing its own; kept when omitted"`
+	ClearBlocks bool                   `json:"clear_blocks,omitempty" jsonschema:"returns the message to the fixed summary, top groups and alerts"`
+	WorkspaceArg
+}
+
+var errBlocksAndClear = errors.New("blocks and clear_blocks contradict each other: name new blocks or clear them, not both")
+
+func (h *handlers) updateCostReportSubscription(ctx context.Context, in UpdateCostReportSubscriptionInput) (*costfluent.CostReportSubscription, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if in.ClearBlocks && len(in.Blocks) > 0 {
+		return nil, errBlocksAndClear
+	}
+	input := &costfluent.UpdateCostReportSubscriptionInput{
+		Name: optional(in.Name), ScheduleType: optional(in.ScheduleType), DeliveryHour: in.DeliveryHour, TimeZone: optional(in.TimeZone),
+		DayOfWeek: optional(in.DayOfWeek), DayOfMonth: in.DayOfMonth, WeekOfMonth: optional(in.WeekOfMonth),
+	}
+	// Blocks left out stay as stored; an empty list, which clear_blocks sends, returns the fixed body.
+	if len(in.Blocks) > 0 || in.ClearBlocks {
+		blocks := subscriptionBlocks(in.Blocks)
+		input.Blocks = &blocks
+	}
+	if reflect.ValueOf(*input).IsZero() && len(in.AddAppIDs) == 0 {
+		return nil, errNothingToChange
+	}
+	input.WorkspaceID = ws
+	var opts []costfluent.RequestOption
+	if len(in.AddAppIDs) > 0 {
+		// The API replaces a subscription's channels with the list an update sends, so the list
+		// goes with every channel it holds: one the call does not name is never removed.
+		current, err := h.client.GetCostReportSubscription(ctx, ws, in.SubscriptionID)
+		if err != nil {
+			return nil, err
+		}
+		apps := withoutRepeats(slices.Clone(current.AppIDs), in.AddAppIDs)
+		input.AppIDs = &apps
+		opts = append(opts, costfluent.IfMatch(current.ETag))
+	}
+	return h.client.UpdateCostReportSubscription(ctx, in.SubscriptionID, input, opts...)
+}
+
+func (h *handlers) sendCostReportSubscriptionNow(ctx context.Context, in CostReportSubscriptionInput) (*costfluent.CostReportSubscription, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return h.client.SendCostReportSubscriptionNow(ctx, ws, in.SubscriptionID)
+}
+
+type ResendCostReportSubscriptionRunInput struct {
+	SubscriptionID string   `json:"subscription_id" jsonschema:"the subscription, as list_cost_report_subscriptions names it"`
+	RunID          string   `json:"run_id" jsonschema:"the run, as list_cost_report_subscription_runs names it"`
+	AppIDs         []string `json:"app_ids,omitempty" jsonschema:"only these channels; every failed delivery when omitted"`
+	WorkspaceArg
+}
+
+func (h *handlers) resendCostReportSubscriptionRun(
+	ctx context.Context, in ResendCostReportSubscriptionRunInput,
+) (*costfluent.CostReportSubscriptionRunResent, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return h.client.ResendCostReportSubscriptionRun(ctx, ws, in.SubscriptionID, in.RunID, in.AppIDs)
+}
+
+type SetTeamDefaultDashboardInput struct {
+	TeamID      string `json:"team_id" jsonschema:"the team, as list_teams names it"`
+	DashboardID string `json:"dashboard_id,omitempty" jsonschema:"the workspace's dashboard its members open, as list_dashboards names it"`
+	Clear       bool   `json:"clear,omitempty" jsonschema:"removes the team's default dashboard instead"`
+	WorkspaceArg
+}
+
+var errDashboardOrClear = errors.New("name dashboard_id, or clear to remove the team's default dashboard: one of the two")
+
+func (h *handlers) setTeamDefaultDashboard(ctx context.Context, in SetTeamDefaultDashboardInput) (*costfluent.TeamWorkspaceAccess, error) {
+	if (in.DashboardID != "") == in.Clear {
+		return nil, errDashboardOrClear
+	}
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	var dashboard *string
+	if !in.Clear {
+		dashboard = &in.DashboardID
+	}
+	return h.client.SetTeamDefaultDashboard(ctx, in.TeamID, ws, dashboard)
+}
+
+type CostReportSubscriptionInput struct {
+	SubscriptionID string `json:"subscription_id" jsonschema:"the subscription, as list_cost_report_subscriptions names it"`
+	WorkspaceArg
+}
+
+func (h *handlers) activateCostReportSubscription(ctx context.Context, in CostReportSubscriptionInput) (Changed, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return Changed{}, err
+	}
+	if err := h.client.ActivateCostReportSubscription(ctx, ws, in.SubscriptionID); err != nil {
+		return Changed{}, err
+	}
+	return Changed{ID: in.SubscriptionID, Status: "active"}, nil
+}
+
+func (h *handlers) deactivateCostReportSubscription(ctx context.Context, in CostReportSubscriptionInput) (Changed, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return Changed{}, err
+	}
+	if err := h.client.DeactivateCostReportSubscription(ctx, ws, in.SubscriptionID); err != nil {
+		return Changed{}, err
+	}
+	return Changed{ID: in.SubscriptionID, Status: "inactive"}, nil
+}
+
+type UpdateDashboardInput struct {
+	DashboardID string `json:"dashboard_id" jsonschema:"the dashboard to change, as list_dashboards names it"`
+	WorkspaceArg
+	Title       string `json:"title,omitempty" jsonschema:"its new title"`
+	Description string `json:"description,omitempty" jsonschema:"what it is for"`
+	DateRange
+	DateBin string `json:"date_bin,omitempty" jsonschema:"day, week, month, quarter or cumulative"`
+}
+
+func (h *handlers) updateDashboard(ctx context.Context, in UpdateDashboardInput) (*costfluent.Dashboard, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	input := &costfluent.UpdateDashboardInput{
+		Title: optional(in.Title), Description: optional(in.Description), DateInterval: optional(in.DateInterval),
+		StartDate: optional(in.StartDate), EndDate: optional(in.EndDate), DateBin: optional(in.DateBin),
+	}
+	if reflect.ValueOf(*input).IsZero() {
+		return nil, errNothingToChange
+	}
+	return h.client.UpdateDashboard(ctx, ws, in.DashboardID, input)
+}
+
+type UpdateDashboardWidgetInput struct {
+	DashboardID string `json:"dashboard_id" jsonschema:"the widget's dashboard"`
+	WidgetID    string `json:"widget_id" jsonschema:"the widget to change, as list_dashboards names it"`
+	WorkspaceArg
+	Title   string `json:"title,omitempty" jsonschema:"its new title"`
+	Display string `json:"display,omitempty" jsonschema:"a report widget's drawing: chart, table or kpi"`
+	Content string `json:"content,omitempty" jsonschema:"a text widget's words, at most 10,000 characters"`
+	Column  *int   `json:"column,omitempty" jsonschema:"its first column, from 0 of the dashboard's 12"`
+	Row     *int   `json:"row,omitempty" jsonschema:"its first row, from 0"`
+	Width   *int   `json:"width,omitempty" jsonschema:"its width in columns, 1 to 12"`
+	Height  *int   `json:"height,omitempty" jsonschema:"its height in rows"`
+}
+
+func (h *handlers) updateDashboardWidget(ctx context.Context, in UpdateDashboardWidgetInput) (*costfluent.Widget, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	input := &costfluent.UpdateDashboardWidgetInput{Title: optional(in.Title), Display: optional(in.Display), Content: optional(in.Content)}
+	switch given := []*int{in.Column, in.Row, in.Width, in.Height}; {
+	case !slices.Contains(given, nil):
+		input.Position = &costfluent.WidgetPosition{X: *in.Column, Y: *in.Row, W: *in.Width, H: *in.Height}
+	case slices.ContainsFunc(given, func(p *int) bool { return p != nil }):
+		return nil, errPartialPosition
+	}
+	if reflect.ValueOf(*input).IsZero() {
+		return nil, errNothingToChange
+	}
+	return h.client.UpdateDashboardWidget(ctx, ws, in.DashboardID, in.WidgetID, input)
+}
+
+type SetDefaultDashboardInput struct {
+	DashboardID string `json:"dashboard_id" jsonschema:"the dashboard, as list_dashboards names it"`
+	IsDefault   bool   `json:"is_default" jsonschema:"true to open the workspace on it, false to stop that"`
+	WorkspaceArg
+}
+
+func (h *handlers) setDefaultDashboard(ctx context.Context, in SetDefaultDashboardInput) (*costfluent.Dashboard, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return h.client.SetDashboardDefault(ctx, ws, in.DashboardID, in.IsDefault)
+}
+
+type SetDashboardSavedFilterInput struct {
+	DashboardID   string `json:"dashboard_id" jsonschema:"the dashboard, as list_dashboards names it"`
+	SavedFilterID string `json:"saved_filter_id,omitempty" jsonschema:"the saved filter to attach; none detaches the attached one"`
+	WorkspaceArg
+}
+
+func (h *handlers) setDashboardSavedFilter(ctx context.Context, in SetDashboardSavedFilterInput) (*costfluent.Dashboard, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return h.client.SetDashboardSavedFilter(ctx, ws, in.DashboardID, optional(in.SavedFilterID))
+}
+
+type UpdateAnnotationInput struct {
+	AnnotationID  string   `json:"annotation_id" jsonschema:"the note to change, as list_annotations names it"`
+	Date          string   `json:"date,omitempty" jsonschema:"the day it stands on, YYYY-MM-DD"`
+	Text          string   `json:"text,omitempty" jsonschema:"the note, at most 1,000 characters"`
+	CostReportIDs []string `json:"cost_report_ids,omitempty" jsonschema:"the saved reports it stands on instead, one to ten"`
+	WorkspaceArg
+}
+
+func (h *handlers) updateAnnotation(ctx context.Context, in UpdateAnnotationInput) (*costfluent.Annotation, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if in.Date == "" && in.Text == "" && in.CostReportIDs == nil {
+		return nil, errNothingToChange
+	}
+	// The PUT replaces a note's date, text and reports, so what the call does not name goes back as
+	// the note holds it, under the version read: a note changed in between is refused, not overwritten.
+	// The note's other fields, left out, keep theirs.
+	current, err := h.client.GetAnnotation(ctx, ws, in.AnnotationID)
+	if err != nil {
+		return nil, err
+	}
+	input := &costfluent.UpdateAnnotationInput{Date: cmp.Or(in.Date, current.Date), CostReportIDs: in.CostReportIDs}
+	if in.Text != "" {
+		input.Text = in.Text
+	} else if current.Text != nil {
+		input.Text = *current.Text
+	}
+	if input.CostReportIDs == nil {
+		input.CostReportIDs = slices.Clone(current.CostReportIDs)
+		if input.CostReportIDs == nil {
+			input.CostReportIDs = []string{}
+		}
+	}
+	return h.client.UpdateAnnotation(ctx, ws, in.AnnotationID, input, costfluent.IfMatch(current.ETag))
+}
+
+type AnnotationInput struct {
+	AnnotationID string `json:"annotation_id" jsonschema:"the note, as list_annotations names it"`
+	WorkspaceArg
+}
+
+func (h *handlers) resolveAnnotation(ctx context.Context, in AnnotationInput) (*costfluent.Annotation, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return h.client.ResolveAnnotation(ctx, ws, in.AnnotationID)
+}
+
+func (h *handlers) reopenAnnotation(ctx context.Context, in AnnotationInput) (*costfluent.Annotation, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return h.client.ReopenAnnotation(ctx, ws, in.AnnotationID)
+}
+
+// MetricValueArg is one day's value of a business metric.
+type MetricValueArg struct {
+	Date   string            `json:"date" jsonschema:"the day, YYYY-MM-DD"`
+	Amount string            `json:"amount" jsonschema:"the value, a decimal such as 1250.5"`
+	Labels map[string]string `json:"labels,omitempty" jsonschema:"the metric's label values for this row"`
+}
+
+type ImportBusinessMetricValuesInput struct {
+	BusinessMetricID string           `json:"business_metric_id" jsonschema:"the metric, as list_business_metrics names it"`
+	Values           []MetricValueArg `json:"values" jsonschema:"the values, one per day and labels"`
+	WorkspaceArg
+}
+
+func (h *handlers) importBusinessMetricValues(ctx context.Context, in ImportBusinessMetricValuesInput) (*costfluent.BusinessMetricImport, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	// The API's own bound on a request's values holds, and its refusal reaches the assistant as its
+	// error, so the bound is not repeated here.
+	values := make([]costfluent.BusinessMetricValue, 0, len(in.Values))
+	for i, v := range in.Values {
+		amount, err := costfluent.ParseDecimal(v.Amount)
+		if err != nil {
+			return nil, fmt.Errorf("values[%d].amount %q is no decimal: %w", i, v.Amount, err)
+		}
+		values = append(values, costfluent.BusinessMetricValue{Date: v.Date, Amount: amount, Labels: v.Labels})
+	}
+	return h.client.ImportBusinessMetricValues(ctx, ws, in.BusinessMetricID, values)
 }

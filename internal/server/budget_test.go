@@ -22,9 +22,9 @@ import (
 // adds it. A step that adds tools raises them in its own commit, with the old and new figure in its
 // message.
 const (
-	readOnlyBudgetBytes = 23_800 // a Read only token, writes off
-	fullBudgetBytes     = 55_500 // every capability, writes on
-	toolBudgetBytes     = 3_500  // any one tool
+	readOnlyBudgetBytes = 59_000  // a Read only token, writes off
+	fullBudgetBytes     = 123_500 // every capability, writes on
+	toolBudgetBytes     = 3_500   // any one tool
 )
 
 // modelBytes is the compact JSON of what a model reads of tool: its name, description and input

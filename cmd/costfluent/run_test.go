@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/costfluent/costfluent-mcp/internal/costfluent"
@@ -31,6 +33,27 @@ func invoke(t *testing.T, env map[string]string, tty bool, args ...string) resul
 	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
 }
 
+// invokeEach runs the CLI once per argument list, as invoke does, several at a time: each run builds
+// the whole tool catalog, so one after another a sweep over every command outgrows the race run's
+// timeout as tools are added. The results come back in the order of the lists.
+func invokeEach(t *testing.T, env map[string]string, tty bool, argLists [][]string) []result {
+	t.Helper()
+	results := make([]result, len(argLists))
+	slots := make(chan struct{}, runtime.GOMAXPROCS(0))
+	var wg sync.WaitGroup
+	for i, args := range argLists {
+		wg.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			results[i] = invoke(t, env, tty, args...)
+		}()
+	}
+	wg.Wait()
+	return results
+}
+
 // catalogCapabilities is every capability a tool needs.
 func catalogCapabilities() []costfluent.Capability {
 	var caps []costfluent.Capability
@@ -53,7 +76,7 @@ func fullAPI(t *testing.T) (*fakeAPI, map[string]string) {
 }
 
 func TestEveryToolIsACommand(t *testing.T) {
-	commands, err := loadCommands(context.Background())
+	commands, err := loadCommands()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +159,51 @@ var calls = []struct {
 	{[]string{"get-commitment-coverage", "--start-date", "2026-10-01", "--end-date", "2026-10-31"}, "/v1/commitments/coverage", `"coveragePercent": 80`},
 	{[]string{"get-kubernetes-efficiency", "--start-date", "2026-10-01", "--end-date", "2026-10-31", "--level", "cluster"},
 		"/v1/kubernetes/efficiency", `"cluster": "prod"`},
+	{[]string{"get-workspace-context"}, "/v1/workspaces/" + ownWS, `"name": "Platform"`},
+	{[]string{"search-saved-objects", "--query", "monthly"}, "/v1/cost-reports", `"kind": "folder"`},
+	{[]string{"get-cost-summary", "--date-interval", "lastMonth"}, "/v1/costs/summary", `"totalCost": "1234.50000000"`},
+	{[]string{"translate-cost-filter", "--cost-filter", "costs.provider = 'aws'"}, "/v1/cost-filters/translate", `"filter": "{}"`},
+	{[]string{"list-segments"}, "/v1/segments", `"id": "seg_1"`},
+	{[]string{"list-allocation-rules"}, "/v1/allocation/rules", `"id": "alr_1"`},
+	{[]string{"list-allocation-lookups"}, "/v1/allocation/lookups", `"id": "alk_1"`},
+	{[]string{"list-allocation-lookups", "--lookup-id", "alk_1"}, "/v1/allocation/lookups/alk_1", `"validFrom": "2026-03-01"`},
+	{[]string{"get-allocation-coverage", "--start-date", "2026-10-01", "--end-date", "2026-10-31"}, "/v1/allocation/coverage", `"costBasis": "ActualCost"`},
+	{[]string{"list-virtual-tags"}, "/v1/virtual-tags", `"id": "vt_1"`},
+	{[]string{"list-cost-alerts", "--archived"}, "/v1/cost-alerts", `"id": "cal_1"`},
+	{[]string{"list-dashboards"}, "/v1/dashboards", `"id": "dsh_1"`},
+	{[]string{"list-cost-report-subscriptions", "--cost-report-id", reportID}, "/v1/cost-report-subscriptions", `"id": "sub_1"`},
+	{[]string{"list-saved-filters"}, "/v1/saved-filters", `"id": "sf_1"`},
+	{[]string{"list-connections"}, "/v1/providers", `"id": "prv_1"`},
+	{[]string{"get-collection-status"}, "/v1/providers/collection-status", `"cadence": "daily"`},
+	{[]string{"list-business-metrics"}, "/v1/business-metrics", `"id": "bm_1"`},
+	{[]string{"list-business-metric-values", "--business-metric-id", "bm_1", "--start-date", "2026-11-01"}, "/v1/business-metrics/bm_1/values", `"amount": "42.00000000"`},
+	{[]string{"get-tag-policy"}, "/v1/workspaces/" + ownWS + "/tag-policy", `"team"`},
+	{[]string{"get-plan-usage"}, "/v1/usage", `"planCode": "growth"`},
+	{[]string{"get-cost-forecast", "--months", "6"}, "/v1/costs/forecast", `"currentMonthForecast": "150.00000000"`},
+	{[]string{"list-cost-alert-events", "--cost-alert-id", "cal_1"}, "/v1/cost-alerts/cal_1/events", `"id": "alrt_evt_1"`},
+	{[]string{"list-cost-report-subscription-runs", "--subscription-id", "sub_1"}, "/v1/cost-report-subscriptions/sub_1/runs", `"id": "run_1"`},
+	{[]string{"list-cost-report-subscription-runs", "--subscription-id", "sub_1", "--run-id", "run_1"}, "/v1/cost-report-subscriptions/sub_1/runs/run_1",
+		`"subject": "Monthly cost: 1,204.50 USD"`},
+	{[]string{"preview-cost-report-subscription", "--cost-report-id", "rpt_monthly", "--schedule-type", "weekly", "--app-key", "slack"},
+		"/v1/cost-report-subscriptions/preview", `"subject": "Monthly cost: 1,310.00 USD"`},
+	{[]string{"list-tag-keys"}, "/v1/tag-keys", `"key": "team"`},
+	{[]string{"list-delivery-channels"}, "/v1/apps", `"name": "#finops"`},
+	{[]string{"list-teams"}, "/v1/teams", `"memberCount": 12`},
+	{[]string{"list-cost-estimates", "--state", "proposed"}, "/v1/cost-estimates", `"id": "cest_1"`},
+	{[]string{"get-cost-change", "--month", "2026-11", "--dimension", "account"}, "/v1/costs/change", `"value": "111122223333"`},
+	{[]string{"list-cost-movers"}, "/v1/costs/change/movers", `"value": "AmazonEC2"`},
+	{[]string{"list-dimension-values", "--dimension", "ServiceName"}, "/v1/costs/dimensions", `"value": "AmazonEC2"`},
+	{[]string{"preview-cost-report", "--date-interval", "lastMonth", "--group-by", "ServiceName"}, "/v1/cost-reports/preview", `"totalCost": "99.00000000"`},
+	{[]string{"get-cost-change-tree", "--start-date", "2026-10-01", "--end-date", "2026-10-31", "--group-by", "ServiceName"},
+		"/v1/costs/change-tree", `"direction": "increase"`},
+	{[]string{"get-dashboard-widget-data", "--dashboard-id", "dsh_1", "--widget-id", "wdg_1"}, "/v1/dashboards/dsh_1/widgets/wdg_1/data", `"totalCost": "99.00000000"`},
+	{[]string{"suggest-group-by", "--month", "2026-11"}, "/v1/costs/change", `"group_by": "ServiceName"`},
+	{[]string{"preview-cost-alert", "--threshold-type", "absolute", "--threshold-value", "100", "--days", "45"}, "/v1/cost-alerts/preview", `"firingDays": 2`},
+	{[]string{"preview-allocation-rule", "--start-date", "2026-11-01", "--end-date", "2026-11-30", "--filter", "costs.service = 'AmazonEC2'",
+		"--segment-id", "seg_1"}, "/v1/allocation/rules/preview", `"movedCost": "120.00000000"`},
+	{[]string{"trace-cost-line", "--service-name", "Amazon EC2", "--tags", `[{"key":"env","value":"Prod"}]`}, "/v1/allocation/trace", `"segmentName": "Compute"`},
+	{[]string{"preview-virtual-tag", "--key", "team", "--rules", `[{"value":"platform","filter":"costs.service = 'AmazonEKS'"}]`},
+		"/v1/virtual-tags/preview", `"key": "platform"`},
 	{[]string{"create-annotation", "--date", "2026-11-02", "--text", "deploy", "--cost-report-ids", reportID}, "/v1/annotations", `"id": "ann_new"`},
 	{[]string{"create-annotation", "--text", "deploy", "--whole-workspace", "--tags", "release", "--context", "commit=3f2a9c1",
 		"--occurred-at", "2026-11-02T14:30:00Z", "--url", "https://ci.example.com/runs/42"}, "/v1/annotations", `"id": "ann_new"`},
@@ -162,6 +230,34 @@ var calls = []struct {
 	{[]string{"set-savings-item-status", "--savings-item-id", "sav_1", "--status", "rejected", "--reason", "Reserved capacity covers it"},
 		"/v1/savings-items/sav_1/reject", `"status": "rejected"`},
 	{[]string{"assign-savings-item-owner", "--savings-item-id", "sav_1", "--owner", "Platform team"}, "/v1/savings-items/sav_1/owner", `"owner": "Platform team"`},
+	{[]string{"create-segment", "--team-label", "platform", "--product", "shop", "--cost-centre", "cc-1"}, "/v1/segments", `"id": "seg_new"`},
+	{[]string{"update-segment", "--segment-id", "seg_1", "--product", "checkout"}, "/v1/segments/seg_1", `"product": "checkout"`},
+	{[]string{"create-allocation-rule", "--name", "EKS", "--filter", "costs.service = 'AmazonEKS'", "--segment-id", "seg_1"},
+		"/v1/allocation/rules", `"id": "alr_new"`},
+	{[]string{"update-allocation-rule", "--allocation-rule-id", "alr_1", "--name", "EKS", "--filter", "costs.service = 'AmazonEKS'",
+		"--segment-id", "seg_1", "--priority", "5", "--is-enabled"}, "/v1/allocation/rules/alr_1", `"isEnabled": true`},
+	{[]string{"reorder-allocation-rules", "--rule-ids", "alr_1"}, "/v1/allocation/rules/order", `"id": "alr_1"`},
+	{[]string{"create-virtual-tag", "--key", "team", "--collapsed-tag-keys", "team", "--rules", `[{"value":"platform","filter":"costs.service = 'AmazonEKS'"}]`},
+		"/v1/virtual-tags", `"id": "vt_new"`},
+	{[]string{"update-virtual-tag", "--virtual-tag-id", "vt_1", "--default-value", "untagged"}, "/v1/virtual-tags/vt_1", `"defaultValue": "untagged"`},
+	{[]string{"create-cost-report-subscription", "--cost-report-id", reportID, "--name", "Weekly", "--schedule-type", "weekly",
+		"--delivery-hour", "8", "--time-zone", "Europe/Berlin", "--app-ids", "app_slack"}, "/v1/cost-report-subscriptions", `"id": "sub_new"`},
+	{[]string{"update-cost-report-subscription", "--subscription-id", "sub_1", "--delivery-hour", "9"}, "/v1/cost-report-subscriptions/sub_1", `"deliveryHour": 9`},
+	{[]string{"activate-cost-report-subscription", "--subscription-id", "sub_1"}, "/v1/cost-report-subscriptions/sub_1/activate", `"status": "active"`},
+	{[]string{"deactivate-cost-report-subscription", "--subscription-id", "sub_1"}, "/v1/cost-report-subscriptions/sub_1/deactivate", `"status": "inactive"`},
+	{[]string{"send-cost-report-subscription-now", "--subscription-id", "sub_1"}, "/v1/cost-report-subscriptions/sub_1/send", `"sendRequestedAt": "2026-12-10T09:00:00Z"`},
+	{[]string{"resend-cost-report-subscription-run", "--subscription-id", "sub_1", "--run-id", "run_1"}, "/v1/cost-report-subscriptions/sub_1/runs/run_1/resend", `"resent": 1`},
+	{[]string{"update-dashboard", "--dashboard-id", "dsh_1", "--title", "Renamed"}, "/v1/dashboards/dsh_1", `"title": "Renamed"`},
+	{[]string{"update-dashboard-widget", "--dashboard-id", "dsh_1", "--widget-id", "wdg_1", "--display", "table"},
+		"/v1/dashboards/dsh_1/widgets/wdg_1", `"display": "table"`},
+	{[]string{"set-default-dashboard", "--dashboard-id", "dsh_1", "--is-default"}, "/v1/dashboards/dsh_1/default", `"isDefault": true`},
+	{[]string{"set-dashboard-saved-filter", "--dashboard-id", "dsh_1", "--saved-filter-id", "sfl_1"}, "/v1/dashboards/dsh_1/saved-filter", `"savedFilterId": "sfl_1"`},
+	{[]string{"set-team-default-dashboard", "--team-id", "team_1", "--dashboard-id", "dsh_1"}, "/v1/teams/team_1/workspaces/ws_own/default-dashboard", `"defaultDashboardId": "dsh_1"`},
+	{[]string{"update-annotation", "--annotation-id", "ann_note", "--text", "rolled back"}, "/v1/annotations/ann_note", `"text": "rolled back"`},
+	{[]string{"resolve-annotation", "--annotation-id", "ann_note"}, "/v1/annotations/ann_note/resolve", `"resolvedAt": "2026-12-10T09:00:00Z"`},
+	{[]string{"reopen-annotation", "--annotation-id", "ann_note"}, "/v1/annotations/ann_note/reopen", `"id": "ann_note"`},
+	{[]string{"import-business-metric-values", "--business-metric-id", "bm_1", "--values", `[{"date":"2026-12-01","amount":"1250.5"}]`},
+		"/v1/business-metrics/bm_1/values", `"created": 1`},
 }
 
 func TestEachCommandCallsItsTool(t *testing.T) {
@@ -177,6 +273,8 @@ func TestEachCommandCallsItsTool(t *testing.T) {
 	}
 	for _, c := range calls {
 		t.Run(c.args[0], func(t *testing.T) {
+			// Each case has its own fake API, so the cases run side by side (see invokeEach).
+			t.Parallel()
 			api, env := fullAPI(t)
 			res := invoke(t, env, false, c.args...)
 			if res.code != exitOK {
@@ -411,24 +509,25 @@ func TestAToolErrorWithoutTheAPIExits1(t *testing.T) {
 }
 
 func TestTokenNeverPrinted(t *testing.T) {
+	// The longest test here; it runs beside the smoke (see invokeEach).
+	t.Parallel()
 	api, env := fullAPI(t)
 	api.override = func(w http.ResponseWriter, r *http.Request) bool {
 		problem(w, http.StatusBadRequest, map[string]any{"code": "validation_failed", "detail": "bad request"})
 		return true
 	}
-	var runs []result
+	argLists := make([][]string, 0, len(calls))
 	for _, c := range calls {
-		runs = append(runs, invoke(t, env, false, c.args...), invoke(t, env, true, c.args...))
+		argLists = append(argLists, c.args)
 	}
+	runs := append(invokeEach(t, env, false, argLists), invokeEach(t, env, true, argLists)...)
 	runs = append(runs,
 		invoke(t, map[string]string{"COSTFLUENT_API_TOKEN": tokenSecret, "COSTFLUENT_BASE_URL": "http://example.com"}, true, "list-budgets"),
 		invoke(t, map[string]string{"COSTFLUENT_API_TOKEN": tokenSecret, "COSTFLUENT_BASE_URL": "http://127.0.0.1:1"}, false, "list-budgets"),
 		invoke(t, env, false, "list-budgets", "--page", "x"),
 	)
 	api.override = nil
-	for _, c := range calls {
-		runs = append(runs, invoke(t, env, true, c.args...))
-	}
+	runs = append(runs, invokeEach(t, env, true, argLists)...)
 	for _, r := range runs {
 		if strings.Contains(r.stdout+r.stderr, tokenSecret) {
 			t.Fatalf("the token was printed:\nstdout %s\nstderr %s", r.stdout, r.stderr)
@@ -466,7 +565,7 @@ func TestWhoami(t *testing.T) {
 
 func TestArgumentsTheSchemaRefusesExit2(t *testing.T) {
 	_, env := fullAPI(t)
-	commands, err := loadCommands(context.Background())
+	commands, err := loadCommands()
 	if err != nil {
 		t.Fatal(err)
 	}

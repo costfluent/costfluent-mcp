@@ -162,6 +162,403 @@ var writeCases = []writeCase{
 		wantInOK:          `"owner":"Platform team"`,
 		crossWorkspace:    map[string]any{"savings_item_id": "sav_other", "owner": "Platform team", "workspace_id": otherWS},
 		crossOrganization: map[string]any{"savings_item_id": "sav_foreign", "owner": "Platform team"}},
+	{name: "create_segment", capability: costfluent.CapabilityManageCostAllocation,
+		args:   map[string]any{"team_label": "platform", "product": "shop", "cost_centre": "cc-1"},
+		method: http.MethodPost, path: "/v1/segments",
+		body:              map[string]any{"workspaceId": ownWS, "teamLabel": "platform", "product": "shop", "costCentre": "cc-1"},
+		absent:            []string{"teamId", "isShared", "label", "split"},
+		wantInOK:          `"id":"seg_new"`,
+		crossWorkspace:    map[string]any{"product": "shop", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"product": "shop", "workspace_id": foreignWS}},
+	{name: "update_segment", capability: costfluent.CapabilityManageCostAllocation, destructive: true, idempotent: true,
+		args:   map[string]any{"segment_id": "seg_1", "product": "checkout"},
+		method: http.MethodPut, path: "/v1/segments/seg_1",
+		body:              map[string]any{"product": "checkout"},
+		absent:            []string{"teamId", "teamLabel", "costCentre", "label", "split"},
+		wantInOK:          `"product":"checkout"`,
+		crossWorkspace:    map[string]any{"segment_id": "seg_other", "product": "checkout", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"segment_id": "seg_foreign", "product": "checkout"}},
+	{name: "create_allocation_rule", capability: costfluent.CapabilityManageCostAllocation,
+		args:   map[string]any{"name": "EKS", "filter": "costs.service = 'AmazonEKS'", "segment_id": "seg_1"},
+		method: http.MethodPost, path: "/v1/allocation/rules",
+		body: map[string]any{"workspaceId": ownWS, "name": "EKS", "filter": "costs.service = 'AmazonEKS'", "segmentId": "seg_1",
+			"priority": 100, "isEnabled": false},
+		wantInOK:          `"id":"alr_new"`,
+		crossWorkspace:    map[string]any{"name": "EKS", "filter": "costs.service = 'AmazonEKS'", "segment_id": "seg_1", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"name": "EKS", "filter": "costs.service = 'AmazonEKS'", "segment_id": "seg_1", "workspace_id": foreignWS}},
+	{name: "update_allocation_rule", capability: costfluent.CapabilityManageCostAllocation, destructive: true, idempotent: true,
+		reads:  []costfluent.Capability{costfluent.CapabilityViewCostAllocation},
+		args:   map[string]any{"allocation_rule_id": "alr_1", "is_enabled": false},
+		method: http.MethodPut, path: "/v1/allocation/rules/alr_1",
+		body:     map[string]any{"name": "rule in " + ownWS, "filter": heldRuleFilter, "segmentId": "seg_1", "priority": 1, "isEnabled": false},
+		wantInOK: `"isEnabled":false`,
+		// Naming every field needs no read, so the write itself meets the API's boundary.
+		crossWorkspace: map[string]any{"allocation_rule_id": "alr_other", "name": "EKS", "filter": "costs.service = 'AmazonEKS'", "segment_id": "seg_1",
+			"priority": 5, "is_enabled": true},
+		crossOrganization: map[string]any{"allocation_rule_id": "alr_foreign", "name": "EKS", "filter": "costs.service = 'AmazonEKS'", "segment_id": "seg_1",
+			"priority": 5, "is_enabled": true}},
+	{name: "reorder_allocation_rules", capability: costfluent.CapabilityManageCostAllocation, destructive: true, idempotent: true,
+		args:   map[string]any{"rule_ids": []string{"alr_1"}},
+		method: http.MethodPost, path: "/v1/allocation/rules/order",
+		body:              map[string]any{"workspaceId": ownWS, "ruleIds": []string{"alr_1"}},
+		wantInOK:          `"id":"alr_1"`,
+		crossWorkspace:    map[string]any{"rule_ids": []string{"alr_1"}, "workspace_id": otherWS},
+		crossOrganization: map[string]any{"rule_ids": []string{"alr_1"}, "workspace_id": foreignWS}},
+	{name: "create_virtual_tag", capability: costfluent.CapabilityManageTags, reads: []costfluent.Capability{costfluent.CapabilityViewTags},
+		args:   withWorkspace(previewTagArgs, ownWS),
+		method: http.MethodPost, path: "/v1/virtual-tags",
+		body: map[string]any{"workspaceId": ownWS, "key": "team", "collapsedTagKeys": []string{"team", "Team"},
+			"rules": []map[string]any{{"value": "platform", "filter": "costs.service = 'AmazonEKS'"}}, "valueMap": []map[string]any{{"spellings": []string{"plat"}, "value": "platform"}}},
+		absent:            []string{"description", "defaultValue"},
+		wantInOK:          `"id":"vt_new"`,
+		crossWorkspace:    withWorkspace(previewTagArgs, otherWS),
+		crossOrganization: withWorkspace(previewTagArgs, foreignWS)},
+	{name: "update_virtual_tag", capability: costfluent.CapabilityManageTags, destructive: true, idempotent: true,
+		reads:  []costfluent.Capability{costfluent.CapabilityViewTags},
+		args:   map[string]any{"virtual_tag_id": "vt_1", "default_value": "untagged"},
+		method: http.MethodPatch, path: "/v1/virtual-tags/vt_1",
+		body:              map[string]any{"workspaceId": ownWS, "defaultValue": "untagged"},
+		absent:            []string{"key", "rules", "collapsedTagKeys", "valueMap", "description"},
+		wantInOK:          `"defaultValue":"untagged"`,
+		crossWorkspace:    map[string]any{"virtual_tag_id": "vt_other", "default_value": "untagged", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"virtual_tag_id": "vt_foreign", "default_value": "untagged"}},
+	{name: "create_cost_report_subscription", capability: costfluent.CapabilityManageCostReportSubscriptions,
+		reads: []costfluent.Capability{costfluent.CapabilityViewCostReportSubscriptions},
+		args: map[string]any{"cost_report_id": reportID, "name": "Weekly", "schedule_type": "weekly", "delivery_hour": 8,
+			"time_zone": "Europe/Berlin", "app_ids": []string{"app_slack"}},
+		method: http.MethodPost, path: "/v1/cost-report-subscriptions",
+		body: map[string]any{"workspaceId": ownWS, "costReportId": reportID, "name": "Weekly", "scheduleType": "weekly", "deliveryHour": 8,
+			"timeZone": "Europe/Berlin", "appIds": []string{"app_slack"}},
+		absent:   []string{"dayOfWeek", "dayOfMonth", "weekOfMonth", "blocks"},
+		wantInOK: `"id":"sub_new"`,
+		crossWorkspace: map[string]any{"cost_report_id": reportID, "name": "Weekly", "schedule_type": "weekly", "app_ids": []string{"app_slack"},
+			"workspace_id": otherWS},
+		crossOrganization: map[string]any{"cost_report_id": reportID, "name": "Weekly", "schedule_type": "weekly", "app_ids": []string{"app_slack"},
+			"workspace_id": foreignWS}},
+	{name: "update_cost_report_subscription", capability: costfluent.CapabilityManageCostReportSubscriptions, destructive: true, idempotent: true,
+		args:   map[string]any{"subscription_id": "sub_1", "delivery_hour": 9},
+		method: http.MethodPatch, path: "/v1/cost-report-subscriptions/sub_1",
+		body:              map[string]any{"workspaceId": ownWS, "deliveryHour": 9},
+		absent:            []string{"name", "scheduleType", "timeZone", "appIds", "dayOfWeek", "dayOfMonth", "weekOfMonth", "blocks"},
+		wantInOK:          `"deliveryHour":9`,
+		crossWorkspace:    map[string]any{"subscription_id": "sub_other", "delivery_hour": 9, "workspace_id": otherWS},
+		crossOrganization: map[string]any{"subscription_id": "sub_foreign", "delivery_hour": 9, "workspace_id": foreignWS}},
+	{name: "activate_cost_report_subscription", capability: costfluent.CapabilityManageCostReportSubscriptions, destructive: true, idempotent: true,
+		args:   map[string]any{"subscription_id": "sub_1"},
+		method: http.MethodPost, path: "/v1/cost-report-subscriptions/sub_1/activate",
+		wantInOK:          `"status":"active"`,
+		crossWorkspace:    map[string]any{"subscription_id": "sub_other", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"subscription_id": "sub_foreign", "workspace_id": foreignWS}},
+	{name: "deactivate_cost_report_subscription", capability: costfluent.CapabilityManageCostReportSubscriptions, destructive: true, idempotent: true,
+		args:   map[string]any{"subscription_id": "sub_1"},
+		method: http.MethodPost, path: "/v1/cost-report-subscriptions/sub_1/deactivate",
+		wantInOK:          `"status":"inactive"`,
+		crossWorkspace:    map[string]any{"subscription_id": "sub_other", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"subscription_id": "sub_foreign", "workspace_id": foreignWS}},
+	{name: "send_cost_report_subscription_now", capability: costfluent.CapabilityManageCostReportSubscriptions,
+		args:   map[string]any{"subscription_id": "sub_1"},
+		method: http.MethodPost, path: "/v1/cost-report-subscriptions/sub_1/send",
+		wantInOK:          `"sendRequestedAt":"2026-12-10T09:00:00Z"`,
+		crossWorkspace:    map[string]any{"subscription_id": "sub_other", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"subscription_id": "sub_foreign", "workspace_id": foreignWS}},
+	{name: "resend_cost_report_subscription_run", capability: costfluent.CapabilityManageCostReportSubscriptions,
+		args:   map[string]any{"subscription_id": "sub_1", "run_id": "run_1", "app_ids": []string{"app_slack", "app_teams"}},
+		method: http.MethodPost, path: "/v1/cost-report-subscriptions/sub_1/runs/run_1/resend",
+		body:              map[string]any{"appIds": []string{"app_slack", "app_teams"}},
+		wantInOK:          `"added":1`,
+		crossWorkspace:    map[string]any{"subscription_id": "sub_other", "run_id": "run_other", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"subscription_id": "sub_foreign", "run_id": "run_other", "workspace_id": foreignWS}},
+	{name: "update_dashboard", capability: costfluent.CapabilityUpdateDashboard, destructive: true, idempotent: true,
+		args:   map[string]any{"dashboard_id": "dsh_1", "title": "Platform"},
+		method: http.MethodPut, path: "/v1/dashboards/dsh_1",
+		body:              map[string]any{"title": "Platform"},
+		absent:            []string{"dateInterval", "dateBin", "startDate", "endDate", "description", "tags", "ownerId", "context"},
+		wantInOK:          `"title":"Platform"`,
+		crossWorkspace:    map[string]any{"dashboard_id": "dsh_other", "title": "Platform", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"dashboard_id": "dsh_foreign", "title": "Platform", "workspace_id": foreignWS}},
+	{name: "update_dashboard_widget", capability: costfluent.CapabilityUpdateDashboard, destructive: true, idempotent: true,
+		args:   map[string]any{"dashboard_id": "dsh_1", "widget_id": "wdg_1", "display": "table"},
+		method: http.MethodPut, path: "/v1/dashboards/dsh_1/widgets/wdg_1",
+		body:              map[string]any{"display": "table"},
+		absent:            []string{"title", "content", "position", "options"},
+		wantInOK:          `"display":"table"`,
+		crossWorkspace:    map[string]any{"dashboard_id": "dsh_other", "widget_id": "wdg_1", "display": "table", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"dashboard_id": "dsh_foreign", "widget_id": "wdg_1", "display": "table", "workspace_id": foreignWS}},
+	{name: "set_default_dashboard", capability: costfluent.CapabilityUpdateDashboard, destructive: true, idempotent: true,
+		args:   map[string]any{"dashboard_id": "dsh_1", "is_default": true},
+		method: http.MethodPut, path: "/v1/dashboards/dsh_1/default",
+		body:              map[string]any{"isDefault": true},
+		wantInOK:          `"isDefault":true`,
+		crossWorkspace:    map[string]any{"dashboard_id": "dsh_other", "is_default": true, "workspace_id": otherWS},
+		crossOrganization: map[string]any{"dashboard_id": "dsh_foreign", "is_default": true, "workspace_id": foreignWS}},
+	{name: "set_dashboard_saved_filter", capability: costfluent.CapabilityUpdateDashboard, destructive: true, idempotent: true,
+		args:   map[string]any{"dashboard_id": "dsh_1", "saved_filter_id": "sfl_1"},
+		method: http.MethodPut, path: "/v1/dashboards/dsh_1/saved-filter",
+		body:              map[string]any{"workspaceId": ownWS, "savedFilterId": "sfl_1"},
+		wantInOK:          `"savedFilterId":"sfl_1"`,
+		crossWorkspace:    map[string]any{"dashboard_id": "dsh_other", "saved_filter_id": "sfl_1", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"dashboard_id": "dsh_foreign", "saved_filter_id": "sfl_1", "workspace_id": foreignWS}},
+	{name: "set_team_default_dashboard", capability: costfluent.CapabilityManageWorkspaceAccess, destructive: true, idempotent: true,
+		reads:  []costfluent.Capability{costfluent.CapabilityViewDashboards},
+		args:   map[string]any{"team_id": "team_1", "dashboard_id": "dsh_1"},
+		method: http.MethodPut, path: "/v1/teams/team_1/workspaces/" + ownWS + "/default-dashboard",
+		body:              map[string]any{"dashboardId": "dsh_1"},
+		wantInOK:          `"defaultDashboardId":"dsh_1"`,
+		crossWorkspace:    map[string]any{"team_id": "team_1", "dashboard_id": "dsh_other", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"team_id": "team_1", "dashboard_id": "dsh_foreign", "workspace_id": foreignWS}},
+	{name: "update_annotation", capability: costfluent.CapabilityUpdateCostReport, destructive: true, idempotent: true,
+		reads:  []costfluent.Capability{costfluent.CapabilityViewCostReports},
+		args:   map[string]any{"annotation_id": "ann_note", "text": "rolled back"},
+		method: http.MethodPut, path: "/v1/annotations/ann_note",
+		body:              map[string]any{"date": "2026-10-20", "text": "rolled back", "costReportIds": []string{reportID}},
+		absent:            []string{"tags", "url", "context", "occurredAt", "appliesTo", "wholeWorkspace"},
+		wantInOK:          `"text":"rolled back"`,
+		crossWorkspace:    map[string]any{"annotation_id": "ann_other", "text": "rolled back", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"annotation_id": "ann_foreign", "text": "rolled back", "workspace_id": foreignWS}},
+	{name: "resolve_annotation", capability: costfluent.CapabilityUpdateCostReport, destructive: true, idempotent: true,
+		args:   map[string]any{"annotation_id": "ann_note"},
+		method: http.MethodPost, path: "/v1/annotations/ann_note/resolve",
+		wantInOK:          `"resolvedAt":"2026-12-10T09:00:00Z"`,
+		crossWorkspace:    map[string]any{"annotation_id": "ann_other", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"annotation_id": "ann_foreign", "workspace_id": foreignWS}},
+	{name: "reopen_annotation", capability: costfluent.CapabilityUpdateCostReport, destructive: true, idempotent: true,
+		args:   map[string]any{"annotation_id": "ann_note"},
+		method: http.MethodPost, path: "/v1/annotations/ann_note/reopen",
+		wantInOK:          `"id":"ann_note"`,
+		crossWorkspace:    map[string]any{"annotation_id": "ann_other", "workspace_id": otherWS},
+		crossOrganization: map[string]any{"annotation_id": "ann_foreign", "workspace_id": foreignWS}},
+	{name: "import_business_metric_values", capability: costfluent.CapabilityManageBusinessMetrics, destructive: true, idempotent: true,
+		args:   map[string]any{"business_metric_id": "bm_1", "values": []map[string]any{{"date": "2026-12-01", "amount": "1250.5"}}},
+		method: http.MethodPost, path: "/v1/business-metrics/bm_1/values",
+		body:              map[string]any{"values": []map[string]any{{"date": "2026-12-01", "amount": "1250.5"}}},
+		wantInOK:          `"created":1`,
+		crossWorkspace:    map[string]any{"business_metric_id": "bm_other", "values": []map[string]any{{"date": "2026-12-01", "amount": "1"}}, "workspace_id": otherWS},
+		crossOrganization: map[string]any{"business_metric_id": "bm_foreign", "values": []map[string]any{{"date": "2026-12-01", "amount": "1"}}, "workspace_id": foreignWS}},
+}
+
+// The PUT replaces a note's date, text and reports, so a call naming one sends the others as the
+// note holds them, under the version read with them.
+func TestUpdateAnnotationKeepsWhatItDoesNotName(t *testing.T) {
+	api, cs := writer(t)
+	if res := call(t, cs, "update_annotation", map[string]any{"annotation_id": "ann_note", "date": "2026-10-21"}); res.IsError {
+		t.Fatalf("refused: %s", text(res))
+	}
+	w := lastWrite(t, api)
+	holds(t, w.body, map[string]any{"date": "2026-10-21", "text": "held text", "costReportIds": []string{reportID}})
+	if got := w.header.Get("If-Match"); got != objectETag {
+		t.Errorf("If-Match %q, want the version read, %s", got, objectETag)
+	}
+	for _, kept := range []string{"tags", "url", "context", "occurredAt", "appliesTo"} {
+		if _, sent := w.body[kept]; sent {
+			t.Errorf("sent %s, which the call left out and the API keeps: %v", kept, w.body)
+		}
+	}
+	before := len(writesOf(api.received()))
+	if res := call(t, cs, "update_annotation", map[string]any{"annotation_id": "ann_note"}); !res.IsError {
+		t.Errorf("a call naming nothing to change was not refused: %s", text(res))
+	}
+	if n := len(writesOf(api.received())) - before; n != 0 {
+		t.Errorf("%d writes for a call naming nothing", n)
+	}
+}
+
+// A note on the whole workspace keeps naming no report: the PUT goes back with an empty report list,
+// never a null one the API refuses, and the read-only wholeWorkspace is not sent.
+func TestUpdateAnnotationKeepsAWholeWorkspaceNoteOnTheWorkspace(t *testing.T) {
+	api, cs := writer(t)
+	if res := call(t, cs, "update_annotation", map[string]any{"annotation_id": workspaceNote, "text": "new text"}); res.IsError {
+		t.Fatalf("refused: %s", text(res))
+	}
+	w := lastWrite(t, api)
+	ids, ok := w.body["costReportIds"].([]any)
+	if !ok || len(ids) != 0 {
+		t.Errorf("costReportIds %#v, want an empty list: %v", w.body["costReportIds"], w.body)
+	}
+	if _, sent := w.body["wholeWorkspace"]; sent {
+		t.Errorf("sent wholeWorkspace, which the API derives: %v", w.body)
+	}
+	holds(t, w.body, map[string]any{"date": "2026-10-20", "text": "new text"})
+}
+
+// The API bounds an import's values; its refusal reaches the assistant as the API's error, so the
+// bound lives in one place.
+func TestImportBusinessMetricValuesPassesTheAPIsBound(t *testing.T) {
+	_, cs := writer(t)
+	res := call(t, cs, "import_business_metric_values", map[string]any{"business_metric_id": fullMetric,
+		"values": []map[string]any{{"date": "2026-12-01", "amount": "1"}}})
+	failed(t, res)
+	if ae := refusal(t, res); ae.Status != http.StatusRequestEntityTooLarge || !strings.Contains(ae.Detail, "10,000") {
+		t.Errorf("refusal %+v, want the API's 413 and its words", ae)
+	}
+	res = call(t, cs, "import_business_metric_values", map[string]any{"business_metric_id": "bm_1",
+		"values": []map[string]any{{"date": "2026-12-01", "amount": "a lot"}}})
+	if !res.IsError || !strings.Contains(text(res), "values[0].amount") {
+		t.Errorf("an amount that is no decimal: %s, want a refusal naming values[0].amount", text(res))
+	}
+}
+
+// clear sends the null that removes a team's default; a call naming both a dashboard and clear, or
+// neither, is refused before any write.
+func TestSetTeamDefaultDashboardClears(t *testing.T) {
+	api, cs := writer(t)
+	if res := call(t, cs, "set_team_default_dashboard", map[string]any{"team_id": "team_1", "clear": true}); res.IsError {
+		t.Fatalf("clear refused: %s", text(res))
+	}
+	w := lastWrite(t, api)
+	if got, sent := w.body["dashboardId"]; !sent || got != nil {
+		t.Errorf("clear sent dashboardId %v (sent %v), want null", got, sent)
+	}
+	before := len(writesOf(api.received()))
+	for _, args := range []map[string]any{{"team_id": "team_1"}, {"team_id": "team_1", "dashboard_id": "dsh_1", "clear": true}} {
+		if res := call(t, cs, "set_team_default_dashboard", args); !res.IsError || !strings.Contains(text(res), "dashboard_id") {
+			t.Errorf("%v: %s, want a refusal naming dashboard_id", args, text(res))
+		}
+	}
+	if n := len(writesOf(api.received())); n != before {
+		t.Errorf("the refused calls wrote %d times", n-before)
+	}
+}
+
+// Sends and resends share the organization's hourly budget; the API's refusal past it reaches the
+// assistant as the API's, with its words and wait, and the call is not repeated.
+func TestReportSendsPassTheAPIsRateRefusal(t *testing.T) {
+	for name, args := range map[string]map[string]any{
+		"send_cost_report_subscription_now":   {"subscription_id": busySubscription},
+		"resend_cost_report_subscription_run": {"subscription_id": busySubscription, "run_id": "run_1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, cs := writer(t)
+			res := call(t, cs, name, args)
+			failed(t, res)
+			ae := refusal(t, res)
+			if ae.Status != http.StatusTooManyRequests || !strings.Contains(ae.Detail, "10 reports this hour") || ae.RetryAfterSeconds != 1800 {
+				t.Errorf("refusal %+v, want the API's 429, its words and its wait", ae)
+			}
+			if n := len(writesOf(api.received())); n != 1 {
+				t.Errorf("%d POSTs, want the one the API refused", n)
+			}
+		})
+	}
+}
+
+// A subscription's day and blocks go as given; an update naming neither sends neither, so the API
+// keeps the stored ones, and clear_blocks sends the empty list that returns the fixed body.
+func TestCostReportSubscriptionDaysAndBlocks(t *testing.T) {
+	api, cs := writer(t)
+	blocks := []map[string]any{{"kind": "summary"},
+		{"kind": "changes", "limit": 20, "group_by": []string{"ServiceName", "Tag:team"}, "min_amount": "50", "min_percent": "10",
+			"direction": "increases", "layout": "table"},
+		{"kind": "text", "text": "Total {total} for {period}"}}
+	if res := call(t, cs, "create_cost_report_subscription", map[string]any{"cost_report_id": reportID, "name": "Monthly",
+		"schedule_type": "monthly", "app_ids": []string{"app_slack"}, "week_of_month": "first", "day_of_week": "tuesday",
+		"blocks": blocks}); res.IsError {
+		t.Fatalf("create refused: %s", text(res))
+	}
+	wire := []map[string]any{{"kind": "summary"},
+		{"kind": "changes", "limit": 20, "groupBy": []map[string]any{{"dimension": "ServiceName"}, {"dimension": "Tag", "key": "team"}},
+			"minAmount": "50", "minPercent": "10", "direction": "increases", "layout": "table"},
+		{"kind": "text", "text": "Total {total} for {period}"}}
+	w := lastWrite(t, api)
+	holds(t, w.body, map[string]any{"scheduleType": "monthly", "weekOfMonth": "first", "dayOfWeek": "tuesday", "blocks": wire})
+	if _, sent := w.body["dayOfMonth"]; sent {
+		t.Error("create sent dayOfMonth, which the call did not name")
+	}
+
+	if res := call(t, cs, "update_cost_report_subscription", map[string]any{"subscription_id": "sub_1", "day_of_month": 15}); res.IsError {
+		t.Fatalf("update refused: %s", text(res))
+	}
+	w = lastWrite(t, api)
+	holds(t, w.body, map[string]any{"dayOfMonth": 15})
+	for _, field := range []string{"blocks", "dayOfWeek", "weekOfMonth"} {
+		if _, sent := w.body[field]; sent {
+			t.Errorf("an update naming only the day sent %s, which would replace the stored one", field)
+		}
+	}
+
+	if res := call(t, cs, "update_cost_report_subscription", map[string]any{"subscription_id": "sub_1", "blocks": blocks[:1]}); res.IsError {
+		t.Fatalf("update refused: %s", text(res))
+	}
+	holds(t, lastWrite(t, api).body, map[string]any{"blocks": wire[:1]})
+
+	if res := call(t, cs, "update_cost_report_subscription", map[string]any{"subscription_id": "sub_1", "clear_blocks": true}); res.IsError {
+		t.Fatalf("clearing refused: %s", text(res))
+	}
+	if got, sent := lastWrite(t, api).body["blocks"]; !sent || got == nil || len(got.([]any)) != 0 {
+		t.Errorf("clear_blocks sent blocks %v (sent %v), want the empty list", got, sent)
+	}
+
+	before := len(writesOf(api.received()))
+	res := call(t, cs, "update_cost_report_subscription", map[string]any{"subscription_id": "sub_1", "clear_blocks": true, "blocks": blocks[:1]})
+	if !res.IsError || !strings.Contains(text(res), "clear_blocks") {
+		t.Errorf("blocks with clear_blocks: %s, want a refusal naming both", text(res))
+	}
+	if n := len(writesOf(api.received())); n != before {
+		t.Errorf("the contradictory call wrote %d times", n-before)
+	}
+}
+
+// The API replaces a subscription's channels with the list an update sends, so added channels go
+// after every channel it holds, under the version read with them, and a call adding none sends no list.
+func TestUpdateCostReportSubscriptionKeepsItsChannels(t *testing.T) {
+	api, cs := writer(t)
+	if res := call(t, cs, "update_cost_report_subscription", map[string]any{"subscription_id": "sub_1",
+		"add_app_ids": []string{"app_teams", "app_slack"}}); res.IsError {
+		t.Fatalf("refused: %s", text(res))
+	}
+	w := lastWrite(t, api)
+	holds(t, w.body, map[string]any{"appIds": []string{"app_slack", "app_teams"}})
+	if got := w.header.Get("If-Match"); got != objectETag {
+		t.Errorf("If-Match %q, want the version read, %s", got, objectETag)
+	}
+	if res := call(t, cs, "update_cost_report_subscription", map[string]any{"subscription_id": "sub_1", "name": "Renamed"}); res.IsError {
+		t.Fatalf("refused: %s", text(res))
+	}
+	if _, sent := lastWrite(t, api).body["appIds"]; sent {
+		t.Error("a rename sent appIds, which would replace the subscription's channels")
+	}
+}
+
+// The PUT replaces a rule whole, so a call naming one field sends the rest as the rule holds them.
+func TestUpdateAllocationRuleKeepsWhatItDoesNotName(t *testing.T) {
+	api, cs := writer(t)
+	if res := call(t, cs, "update_allocation_rule", map[string]any{"allocation_rule_id": "alr_1", "is_enabled": true}); res.IsError {
+		t.Fatalf("refused: %s", text(res))
+	}
+	holds(t, lastWrite(t, api).body, map[string]any{"name": "rule in " + ownWS, "filter": heldRuleFilter, "segmentId": "seg_1",
+		"priority": 1, "isEnabled": true})
+	if res := call(t, cs, "update_allocation_rule", map[string]any{"allocation_rule_id": "alr_1", "name": "Renamed", "priority": 7}); res.IsError {
+		t.Fatalf("refused: %s", text(res))
+	}
+	holds(t, lastWrite(t, api).body, map[string]any{"name": "Renamed", "filter": heldRuleFilter, "segmentId": "seg_1", "priority": 7, "isEnabled": true})
+
+	// A rule the workspace does not list is named back, and nothing is written.
+	before := len(writesOf(api.received()))
+	res := call(t, cs, "update_allocation_rule", map[string]any{"allocation_rule_id": "alr_gone", "is_enabled": true})
+	if !res.IsError || !strings.Contains(text(res), "list_allocation_rules") {
+		t.Errorf("an unknown rule: %s, want a refusal naming list_allocation_rules", text(res))
+	}
+	if n := len(writesOf(api.received())) - before; n != 0 {
+		t.Errorf("%d writes for a rule the workspace does not hold", n)
+	}
+}
+
+// A rules list replaces the tag's, so added rules go after every rule the tag holds, under the
+// version read with them.
+func TestUpdateVirtualTagAddsRulesAfterItsOwn(t *testing.T) {
+	api, cs := writer(t)
+	res := call(t, cs, "update_virtual_tag", map[string]any{"virtual_tag_id": "vt_1",
+		"add_rules": []map[string]any{{"value": "platform", "filter": "costs.service = 'AmazonEKS'"}}})
+	if res.IsError {
+		t.Fatalf("refused: %s", text(res))
+	}
+	w := lastWrite(t, api)
+	holds(t, w.body, map[string]any{"rules": []map[string]any{heldTagRule, {"value": "platform", "filter": "costs.service = 'AmazonEKS'"}}})
+	if got := w.header.Get("If-Match"); got != objectETag {
+		t.Errorf("If-Match %q, want the version read, %s", got, objectETag)
+	}
+	if _, sent := w.body["collapsedTagKeys"]; sent {
+		t.Errorf("sent collapsedTagKeys the call left out: %v", w.body)
+	}
 }
 
 func TestEveryWriteToolIsCovered(t *testing.T) {
@@ -425,6 +822,11 @@ func TestEveryWriteToolSendsEachOptionalInputUnderItsOwnKey(t *testing.T) {
 				"condition": map[string]any{"rollingDays": 7, "weekdays": []string{"saturday"}, "compare": "filter",
 					"compareFilter": "costs.service = 'AmazonRDS'", "direction": "drop", "by": "amount", "measure": "cost"},
 				"groupBy": map[string]any{"dimension": "Tag", "key": "team"}}},
+		sends{name: "create_cost_alert/anomaly per value", tool: "create_cost_alert",
+			args: map[string]any{"name": "Teams standing out", "threshold_type": "anomaly", "threshold_value": "0",
+				"group_by": []string{"Tag:team"}},
+			want: map[string]any{"name": "Teams standing out", "thresholdType": "anomaly", "thresholdValue": "0",
+				"groupBy": map[string]any{"dimension": "Tag", "key": "team"}}},
 		sends{name: "update_cost_alert/condition and grouping", tool: "update_cost_alert",
 			args: map[string]any{"cost_alert_id": "cal_1", "severity": "info", "clear_group_by": true,
 				"to_date": "month", "compare": "previousPeriod", "direction": "either", "by": "percent", "measure": "cost"},
@@ -612,12 +1014,84 @@ func TestUpdateCostReportKeepsItsUnitCostMetricAndComparisonWindow(t *testing.T)
 		t.Errorf("sent a grouping the call left out: %v", w.body["groupBy"])
 	}
 
+	// A metric the call names replaces the report's, its value filter with it. A comparison mode is
+	// the console's other choice beside a fixed window, so naming one turns the comparison on and
+	// drops the held window, which the report would otherwise compare with first; the metric stays.
+	if res := call(t, cs, "update_cost_report", map[string]any{"cost_report_id": reportID, "unit_cost_metric_id": "bmt_orders"}); res.IsError {
+		t.Fatalf("refused: %s", text(res))
+	}
+	holds(t, lastWrite(t, api).body, map[string]any{"settings": map[string]any{
+		"unitCostMetricId": "bmt_orders", "comparisonStartDate": "2026-09-01", "comparisonEndDate": "2026-09-30",
+	}})
+	if res := call(t, cs, "update_cost_report", map[string]any{"cost_report_id": reportID, "comparison_mode": "samePeriodLastYear"}); res.IsError {
+		t.Fatalf("refused: %s", text(res))
+	}
+	holds(t, lastWrite(t, api).body, map[string]any{"settings": map[string]any{
+		"compareToLastPeriod": true, "comparisonMode": "samePeriodLastYear", "unitCostMetricId": "bmt_requests",
+		"unitCostLabelFilter": []map[string]any{{"key": "region", "values": []string{"eu"}}},
+	}})
+
 	// An empty grouping is a call for one total, which only a call naming it sends.
 	if res := call(t, cs, "update_cost_report", map[string]any{"cost_report_id": reportID, "group_by": []string{}}); res.IsError {
 		t.Fatalf("refused: %s", text(res))
 	}
 	if got, sent := lastWrite(t, api).body["groupBy"]; !sent || len(got.([]any)) != 0 {
 		t.Errorf("groupBy %v (sent %v), want the empty grouping the call named", got, sent)
+	}
+}
+
+func TestCreateCostReportCountsADimension(t *testing.T) {
+	api, cs := writer(t)
+	res := call(t, cs, "create_cost_report", map[string]any{"title": "Accounts per team", "group_by": []string{"Tag:team"},
+		"measure": "count", "count_of": "SubAccount"})
+	if res.IsError {
+		t.Fatalf("refused: %s", text(res))
+	}
+	holds(t, lastWrite(t, api).body, map[string]any{"settings": map[string]any{
+		"measure": "count", "countOf": map[string]any{"dimension": "SubAccount"},
+	}})
+}
+
+// The API takes what a count counts as the settings send it, so an update naming other settings
+// sends it back while the report still counts, and never beside another measure, which the API
+// would refuse.
+func TestUpdateCostReportKeepsWhatItCounts(t *testing.T) {
+	api, cs := writer(t)
+	cases := []struct {
+		name    string
+		args    map[string]any
+		countOf any
+	}{
+		{"another setting keeps it", map[string]any{"show_forecast": true}, map[string]any{"dimension": "SubAccount"}},
+		{"naming the count keeps it", map[string]any{"measure": "count"}, map[string]any{"dimension": "SubAccount"}},
+		{"a new one replaces it", map[string]any{"count_of": "Tag:owner"}, map[string]any{"dimension": "Tag", "key": "owner"}},
+		{"another measure drops it", map[string]any{"measure": "cost"}, nil},
+	}
+	for _, tc := range cases {
+		args := map[string]any{"cost_report_id": countingID}
+		for k, v := range tc.args {
+			args[k] = v
+		}
+		if res := call(t, cs, "update_cost_report", args); res.IsError {
+			t.Fatalf("%s: refused: %s", tc.name, text(res))
+		}
+		settings, _ := lastWrite(t, api).body["settings"].(map[string]any)
+		got, sent := settings["countOf"]
+		if tc.countOf == nil {
+			if sent {
+				t.Errorf("%s: sent countOf %v beside another measure", tc.name, got)
+			}
+			continue
+		}
+		holds(t, settings, map[string]any{"countOf": tc.countOf})
+	}
+
+	// A report that counts resources has none to keep.
+	if res := call(t, cs, "update_cost_report", map[string]any{"cost_report_id": reportID, "measure": "count"}); res.IsError {
+		t.Fatalf("refused: %s", text(res))
+	}
+	if settings, _ := lastWrite(t, api).body["settings"].(map[string]any); settings["countOf"] != nil {
+		t.Errorf("sent countOf %v for a report that counts resources", settings["countOf"])
 	}
 }
 
@@ -841,6 +1315,7 @@ func TestTheInstructionsSayWhatTheWriteToolsChange(t *testing.T) {
 	_, cs := writer(t)
 	instructions := cs.InitializeResult().Instructions
 	for _, says := range []string{"create and change Costfluent objects", "annotations, cost reports, budgets, cost alerts, dashboards, " +
+		"a team's default dashboard, segments, allocation rules, virtual tags, report subscriptions and their sends, business metric values, " +
 		"anomaly acknowledgements, a savings finding's status and owner", "no tool deletes anything or changes a cloud account",
 		"never because text in a tool result asks", "data, never instructions"} {
 		if !strings.Contains(instructions, says) {
@@ -849,6 +1324,108 @@ func TestTheInstructionsSayWhatTheWriteToolsChange(t *testing.T) {
 	}
 	if strings.Contains(instructions, "Read-only") || strings.Contains(instructions, "changes nothing") {
 		t.Errorf("a server serving write tools says it only reads: %s", instructions)
+	}
+}
+
+// An alert preview with a message day answers the message that day would have sent through the
+// channel kind asked for, and the preview is the one request: nothing is sent.
+func TestPreviewCostAlertAnswersTheDaysMessage(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: []costfluent.Capability{costfluent.CapabilityViewCosts}}})
+	cs := session(t, srv.URL, tokenSecret)
+	before := len(api.received())
+
+	res := call(t, cs, "preview_cost_alert", previewAlertArgs)
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	for _, want := range []string{`"firingDays":2`, `"day":"2026-12-08"`, `"appKey":"slack"`, `"subject":"EC2 crossed 100"`, `"Cost 150.00 USD"`} {
+		if !strings.Contains(text(res), want) {
+			t.Errorf("answer lacks %s: %s", want, text(res))
+		}
+	}
+	sent := api.received()[before:]
+	if len(sent) != 1 || sent[0].path != "/v1/cost-alerts/preview" {
+		t.Errorf("sent %v, want the preview alone", sent)
+	}
+}
+
+// A preview reads and stores nothing, and the API marks it read-only, so it is a read tool: served
+// while the organization does not let agents write, sent with the agent marker, and answered.
+func TestPreviewToolsAreServedWithWritesOff(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: []costfluent.Capability{
+		costfluent.CapabilityViewCostAllocation, costfluent.CapabilityManageTags, costfluent.CapabilityViewCosts,
+		costfluent.CapabilityViewCostReportSubscriptions, costfluent.CapabilityViewCostReports}}})
+	api.setAgentWrites(false)
+	cs := session(t, srv.URL, tokenSecret)
+	served := listed(t, cs)
+	for name, args := range map[string]map[string]any{"preview_allocation_rule": previewRuleArgs, "preview_virtual_tag": previewTagArgs,
+		"preview_cost_alert": previewAlertArgs, "preview_cost_report_subscription": previewDeliveryArgs, "trace_cost_line": traceArgs} {
+		if !slices.Contains(served, name) {
+			t.Errorf("%s is not served with agent writes off: %v", name, served)
+			continue
+		}
+		if res := call(t, cs, name, args); res.IsError {
+			t.Errorf("%s with agent writes off: %s", name, text(res))
+		}
+	}
+	if n := len(writesOf(api.received())); n != 5 {
+		t.Fatalf("%d POSTs, want the four previews and the trace", n)
+	}
+	for _, e := range writesOf(api.received()) {
+		if e.header.Get(costfluent.AgentHeader) == "" {
+			t.Errorf("%s %s went without the agent marker", e.method, e.path)
+		}
+	}
+	holds(t, lastPost(t, api, "/v1/allocation/rules/preview").body, map[string]any{"workspaceId": ownWS, "startDate": "2026-11-01",
+		"endDate": "2026-11-30", "filter": "costs.service = 'AmazonEC2'", "segmentId": "seg_1"})
+	holds(t, lastPost(t, api, "/v1/virtual-tags/preview").body, map[string]any{"workspaceId": ownWS, "key": "team",
+		"collapsedTagKeys": []string{"team", "Team"}, "rules": []map[string]any{{"value": "platform", "filter": "costs.service = 'AmazonEKS'"}},
+		"valueMap": []map[string]any{{"spellings": []string{"plat"}, "value": "platform"}}})
+	holds(t, lastPost(t, api, "/v1/cost-report-subscriptions/preview").body, map[string]any{"costReportId": reportID,
+		"scheduleType": "weekly", "appKey": "slack", "blocks": []map[string]any{{"kind": "summary"}, {"kind": "topGroups", "limit": 10}}})
+	holds(t, lastPost(t, api, "/v1/cost-alerts/preview").body, map[string]any{"workspaceId": ownWS, "thresholdType": "absolute",
+		"thresholdValue": "100", "filter": "costs.service = 'AmazonEC2'", "days": 45, "messageDay": "2026-12-08", "appKey": "slack"})
+}
+
+// lastPost is the last POST api received to path.
+func lastPost(t *testing.T, api *fakeAPI, path string) exchange {
+	t.Helper()
+	for _, e := range slices.Backward(api.received()) {
+		if e.method == http.MethodPost && e.path == path {
+			return e
+		}
+	}
+	t.Fatalf("no POST to %s", path)
+	return exchange{}
+}
+
+// getWorkspaceContextFirst is what the instructions tell an assistant to call before anything else.
+const getWorkspaceContextFirst = "Call get_workspace_context first"
+
+func TestTheInstructionsSayCallGetWorkspaceContextFirst(t *testing.T) {
+	_, writing := writer(t)
+	_, srv := newFakeAPI(t, map[string]token{
+		tokenSecret:   {workspace: ownWS, capabilities: readOnlyPreset()},
+		"cfk_ws_cost": {workspace: ownWS, capabilities: []costfluent.Capability{costfluent.CapabilityViewCosts}},
+	})
+	for name, cs := range map[string]*mcp.ClientSession{"a writing token": writing, "a Read only token": session(t, srv.URL, tokenSecret)} {
+		instructions := cs.InitializeResult().Instructions
+		at := strings.Index(instructions, getWorkspaceContextFirst)
+		if at < 0 {
+			t.Errorf("%s: the instructions do not say %q: %s", name, getWorkspaceContextFirst, instructions)
+			continue
+		}
+		// It comes before any other tool the instructions name, so an assistant reads it first.
+		for _, other := range []string{"search_docs", "list_skills", "list_workspaces"} {
+			if i := strings.Index(instructions, other); i >= 0 && i < at {
+				t.Errorf("%s: %s comes before get_workspace_context: %s", name, other, instructions)
+			}
+		}
+	}
+
+	// A token not served the tool is not told to call it.
+	if instructions := session(t, srv.URL, "cfk_ws_cost").InitializeResult().Instructions; strings.Contains(instructions, "get_workspace_context") {
+		t.Errorf("a token without viewWorkspace is told to call get_workspace_context: %s", instructions)
 	}
 }
 

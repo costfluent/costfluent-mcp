@@ -65,12 +65,12 @@ func (s *syncBuffer) String() string {
 const narrowSecret = "cfk_ws_narrow-secret-never-logged"
 
 // fakeAPI serves GET /v1/me for a workspace token carrying viewBudgets, and its budgets, and for
-// narrowSecret, a token carrying only viewProviders.
+// narrowSecret, a token carrying only viewAuditLog.
 func fakeAPI(t *testing.T) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Header.Get("Authorization") == "Bearer "+narrowSecret && r.URL.Path == "/v1/me" {
-			_, _ = io.WriteString(w, `{"organizationId":"org_1","workspaceId":"ws_own","tokenType":"workspace","tokenName":"providers","capabilities":["viewProviders"]}`)
+			_, _ = io.WriteString(w, `{"organizationId":"org_1","workspaceId":"ws_own","tokenType":"workspace","tokenName":"audit","capabilities":["viewAuditLog"]}`)
 			return
 		}
 		if r.Header.Get("Authorization") != "Bearer "+secret {

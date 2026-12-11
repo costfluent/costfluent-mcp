@@ -32,10 +32,9 @@ const (
 
 // TestSmokeAgainstADeployedAPI starts the server over stdio against a deployed Public API and
 // calls every tool its token is served once. It fails when the token is not served every read tool
-// the server declares (a Read only token is meant to reach them all), when it is served a write
-// tool (a Read only token carries no write capability), when a tool refuses, or when
-// list_cost_reports names no report or list_budgets no budget, which would leave the tools that
-// read one uncalled.
+// the Read only preset's capabilities reach, when it is served a write tool (a Read only token
+// carries no write capability), when a tool refuses, or when list_cost_reports names no report or
+// list_budgets no budget, which would leave the tools that read one uncalled.
 func TestSmokeAgainstADeployedAPI(t *testing.T) {
 	token := os.Getenv(smokeTokenEnv)
 	if token == "" {
@@ -60,13 +59,45 @@ func TestSmokeAgainstADeployedAPI(t *testing.T) {
 	end := time.Now().UTC()
 	window := map[string]any{"start_date": end.AddDate(0, 0, -7).Format(time.DateOnly), "end_date": end.Format(time.DateOnly)}
 	var reportID, budgetID string
+	orgToken := false
 	for _, tool := range tools.Tools {
 		args := map[string]any{}
 		switch tool.Name {
 		case "list_workspaces":
 			continue // called above
-		case "query_costs", "get_commitment_coverage", "list_change_events":
+		case "query_costs", "get_commitment_coverage", "list_change_events", "get_allocation_coverage":
 			maps.Copy(args, window)
+		case "get_cost_summary":
+			args["date_interval"] = "last7Days"
+		case "preview_cost_alert":
+			args["threshold_type"], args["threshold_value"], args["days"] = "absolute", "100", 7
+		case "translate_cost_filter":
+			args["cost_filter"] = "costs.provider = 'aws'"
+		case "trace_cost_line":
+			args["service_name"] = "Amazon EC2"
+		case "list_business_metric_values", "list_cost_alert_events", "get_dashboard_widget_data", "preview_allocation_rule",
+			"list_cost_report_subscription_runs", "preview_cost_report_subscription":
+			continue // a workspace need not hold a business metric, a cost alert, a report widget, a segment, a subscription or a channel to preview for; the server's tests call them
+		case "preview_virtual_tag":
+			args["key"] = "team"
+		case "list_tag_keys":
+			if !orgToken {
+				continue // an organization token's read, which the API refuses a workspace token
+			}
+		case "get_cost_change", "suggest_group_by":
+			args["month"] = end.AddDate(0, -1, 0).Format("2006-01")
+		case "list_dimension_values":
+			maps.Copy(args, window)
+			args["dimension"] = "ServiceName"
+		case "preview_cost_report":
+			args["date_interval"] = "last7Days"
+		case "get_cost_change_tree":
+			maps.Copy(args, window)
+			args["group_by"] = []string{"ServiceName"}
+		case "get_collection_status", "get_plan_usage":
+			if !orgToken {
+				continue // an organization token's read, which the API refuses a workspace token
+			}
 		case "get_kubernetes_efficiency":
 			maps.Copy(args, window)
 			args["level"] = "cluster"
@@ -74,12 +105,21 @@ func TestSmokeAgainstADeployedAPI(t *testing.T) {
 			continue // called below with a report list_cost_reports names, a budget list_budgets names, and with the docs
 		case "get_skill":
 			args["skill"], args["file"] = "recipes", "references/weekly-services-pulse.md"
+		case "search_saved_objects":
+			args["query"] = "cost"
 		}
 		if workspace != "" && takes(tool, "workspace_id") {
 			args["workspace_id"] = workspace
 		}
 		text := smokeCall(ctx, t, cs, tool.Name, args)
 		switch tool.Name {
+		case "get_workspace_context":
+			var out struct {
+				Token struct {
+					Type string `json:"type"`
+				} `json:"token"`
+			}
+			orgToken = json.Unmarshal([]byte(text), &out) == nil && out.Token.Type == costfluent.TokenTypeOrganization
 		case "list_cost_reports":
 			var out struct {
 				Reports []struct {
@@ -229,13 +269,22 @@ func smokeCall(ctx context.Context, t *testing.T, cs *mcp.ClientSession, name st
 	return text.String()
 }
 
-// unserved names each tool the server declares that the served list leaves out. The servers' docs
-// and refusal tell a customer to give an assistant a Read only token, so every tool is meant for
-// that preset, and a capability the preset stops granting takes its tools away from every customer.
+// unserved names each tool a Read only token is meant to reach that the served list leaves out. The
+// servers' docs and refusal tell a customer to give an assistant a Read only token, so a capability
+// the preset stops granting takes its tools away from every customer. A read behind a capability
+// the preset never held, as manageTags or viewMembers, is not expected: the server's tests call it.
 func unserved(served []*mcp.Tool) []string {
-	declared := server.ToolNames(&costfluent.Me{Capabilities: costfluent.Capabilities()})
+	declared := server.ToolNames(&costfluent.Me{Capabilities: readOnlyPreset()})
 	return slices.DeleteFunc(declared, func(name string) bool {
 		return slices.ContainsFunc(served, func(tool *mcp.Tool) bool { return tool.Name == name })
+	})
+}
+
+// readOnlyPreset is what the API's Read only preset grants: every view capability outside the
+// administration group, which holds viewMembers and viewAuditLog.
+func readOnlyPreset() []costfluent.Capability {
+	return slices.DeleteFunc(costfluent.Capabilities(), func(c costfluent.Capability) bool {
+		return !strings.HasPrefix(string(c), "view") || c == costfluent.CapabilityViewMembers || c == costfluent.CapabilityViewAuditLog
 	})
 }
 
@@ -257,4 +306,31 @@ func servedWrites(served []*mcp.Tool) []string {
 		}
 	}
 	return names
+}
+
+// TestUnservedExpectsOnlyWhatTheReadOnlyPresetGrants: a token holding exactly the API's Read only
+// preset, every view capability outside administration, is served every tool unserved expects, and
+// one missing a capability the preset holds is still caught.
+func TestUnservedExpectsOnlyWhatTheReadOnlyPresetGrants(t *testing.T) {
+	preset := []costfluent.Capability{
+		costfluent.CapabilityViewOrganization, costfluent.CapabilityViewSubscription, costfluent.CapabilityViewWorkspace,
+		costfluent.CapabilityViewProviders, costfluent.CapabilityViewCosts, costfluent.CapabilityViewBudgets,
+		costfluent.CapabilityViewCostReports, costfluent.CapabilityViewDashboards, costfluent.CapabilityViewAnomalies,
+		costfluent.CapabilityViewCostReportSubscriptions, costfluent.CapabilityViewTags, costfluent.CapabilityViewSavingsItems,
+		costfluent.CapabilityViewCostAllocation,
+	}
+	served := func(capabilities []costfluent.Capability) []*mcp.Tool {
+		var tools []*mcp.Tool
+		for _, name := range server.ToolNames(&costfluent.Me{Capabilities: capabilities}) {
+			tools = append(tools, &mcp.Tool{Name: name})
+		}
+		return tools
+	}
+	if missing := unserved(served(preset)); len(missing) > 0 {
+		t.Errorf("a Read only token is served every tool its capabilities reach, yet unserved names %v", missing)
+	}
+	withoutCosts := slices.DeleteFunc(slices.Clone(preset), func(c costfluent.Capability) bool { return c == costfluent.CapabilityViewCosts })
+	if missing := unserved(served(withoutCosts)); !slices.Contains(missing, "query_costs") {
+		t.Errorf("a token without viewCosts leaves query_costs unserved, yet unserved names %v", missing)
+	}
 }

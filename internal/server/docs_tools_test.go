@@ -115,7 +115,7 @@ func TestDocsToolsAreServedBesideTheGatedTools(t *testing.T) {
 
 	// The docs alone are no Costfluent server: a token no gated tool serves is refused, as before.
 	for name, me := range map[string]*costfluent.Me{
-		"no capability":                   {TokenName: "narrow", Capabilities: []costfluent.Capability{costfluent.CapabilityViewProviders}},
+		"no capability":                   {TokenName: "narrow", Capabilities: []costfluent.Capability{costfluent.CapabilityViewAuditLog}},
 		"writes the organization refuses": {TokenName: "writer", Capabilities: []costfluent.Capability{costfluent.CapabilityCreateBudget}},
 	} {
 		if _, err := Build(costfluent.NewClient(), me, Options{Version: "test", Docs: o.source()}); err == nil {
