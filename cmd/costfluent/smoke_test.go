@@ -21,6 +21,8 @@ const (
 	smokeTokenEnv   = "COSTFLUENT_MCP_SMOKE_API_TOKEN"
 	smokeBaseURLEnv = "COSTFLUENT_MCP_SMOKE_BASE_URL"
 	smokeBaseURL    = "https://api.costfluent.dev"
+	// smokeDocsEnv set to skip leaves the docs commands out, as stack CI does.
+	smokeDocsEnv = "COSTFLUENT_MCP_SMOKE_DOCS"
 )
 
 // TestCLISmokeAgainstADeployedAPI runs the CLI smoke against a deployed Public API.
@@ -33,15 +35,18 @@ func TestCLISmokeAgainstADeployedAPI(t *testing.T) {
 	if baseURL == "" {
 		baseURL = smokeBaseURL
 	}
-	smokeCLI(t, token, baseURL)
+	smokeCLI(t, token, baseURL, os.Getenv(smokeDocsEnv) != "skip")
 }
 
 // TestCLISmokeAgainstTheFakeAPI runs the CLI smoke with a Read only token against the fake API, so a
 // command the smoke cannot call with that token fails here, not first against a deployed API.
 func TestCLISmokeAgainstTheFakeAPI(t *testing.T) {
-	t.Setenv("COSTFLUENT_MCP_SMOKE_DOCS", "skip")
+	// Each run starts the CLI as a process per command, so the two run side by side and beside the
+	// package's other long tests, which keeps the race run inside its timeout.
+	t.Parallel()
 	for name, agentWrites := range map[string]bool{"agent writes off": false, "agent writes on": true} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			var reads []costfluent.Capability
 			for _, e := range server.Catalog() {
 				if !e.Writes && !slices.Contains(reads, e.Capability) {
@@ -49,7 +54,7 @@ func TestCLISmokeAgainstTheFakeAPI(t *testing.T) {
 				}
 			}
 			_, srv := newFakeAPI(t, map[string]token{tokenSecret: {name: "read-only", capabilities: reads, agentWrites: agentWrites}})
-			smokeCLI(t, tokenSecret, srv.URL)
+			smokeCLI(t, tokenSecret, srv.URL, false)
 		})
 	}
 }
@@ -58,7 +63,7 @@ func TestCLISmokeAgainstTheFakeAPI(t *testing.T) {
 // command once, each of which must exit 0 with JSON on stdout. The token is a Read only token, so
 // the write commands are left out. It fails when list-cost-reports names no report, which would
 // leave get-cost-report-data uncalled.
-func smokeCLI(t *testing.T, token, baseURL string) {
+func smokeCLI(t *testing.T, token, baseURL string, docs bool) {
 	t.Helper()
 	env := append(withoutCostfluent(os.Environ()), mainEnv+"=1", "COSTFLUENT_API_TOKEN="+token, "COSTFLUENT_BASE_URL="+baseURL)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -102,7 +107,7 @@ func smokeCLI(t *testing.T, token, baseURL string) {
 		workspace = *me.WorkspaceID
 	}
 
-	commands, err := loadCommands(ctx)
+	commands, err := loadCommands()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,6 +129,41 @@ func smokeCLI(t *testing.T, token, baseURL string) {
 			args = append(append(args, window...), "--level", "cluster")
 		case "get-skill":
 			args = append(args, "--skill", "recipes", "--file", "references/weekly-services-pulse.md")
+		case "search-saved-objects":
+			args = append(args, "--query", "cost")
+		case "get-cost-summary":
+			args = append(args, "--date-interval", "last7Days")
+		case "get-collection-status", "get-plan-usage":
+			if me.WorkspaceID != nil {
+				continue // an organization token's read, which the API refuses a workspace token
+			}
+		case "preview-cost-alert":
+			args = append(args, "--threshold-type", "absolute", "--threshold-value", "100", "--days", "7")
+		case "translate-cost-filter":
+			args = append(args, "--cost-filter", "costs.provider = 'aws'")
+		case "get-allocation-coverage":
+			args = append(args, window...)
+		case "trace-cost-line":
+			args = append(args, "--service-name", "Amazon EC2")
+		case "list-business-metric-values", "list-cost-alert-events", "get-dashboard-widget-data", "preview-allocation-rule",
+			"list-cost-report-subscription-runs", "preview-cost-report-subscription":
+			continue // a workspace need not hold a business metric, a cost alert, a report widget, a segment, a subscription or a channel to preview for; run_test.go calls them
+		case "preview-virtual-tag", "list-delivery-channels", "list-teams":
+			// The CLI offers every command, and these read behind manageTags and viewMembers, which a
+			// Read only token lacks; run_test.go calls them.
+			continue
+		case "list-tag-keys":
+			if me.WorkspaceID != nil {
+				continue // an organization token's read, which the API refuses a workspace token
+			}
+		case "get-cost-change", "suggest-group-by":
+			args = append(args, "--month", end.AddDate(0, -1, 0).Format("2006-01"))
+		case "list-dimension-values":
+			args = append(append(args, window...), "--dimension", "ServiceName")
+		case "preview-cost-report":
+			args = append(args, "--date-interval", "last7Days")
+		case "get-cost-change-tree":
+			args = append(append(args, window...), "--group-by", "ServiceName")
 		}
 		if takesFlag(cmd, "workspace-id") {
 			args = append(args, "--workspace-id", workspace)
@@ -166,8 +206,8 @@ func smokeCLI(t *testing.T, token, baseURL string) {
 	cliRun("get-cost-report-snapshots", "--cost-report-id", reportID, "--workspace-id", workspace)
 	cliRun("get-cost-report-sql", "--cost-report-id", reportID, "--dialect", "duckdb", "--workspace-id", workspace)
 
-	// The docs commands need no token; COSTFLUENT_MCP_SMOKE_DOCS=skip leaves them out, as stack CI does.
-	if os.Getenv("COSTFLUENT_MCP_SMOKE_DOCS") == "skip" {
+	// The docs commands need no token, and reach the docs portal rather than the API under test.
+	if !docs {
 		return
 	}
 	var found struct {

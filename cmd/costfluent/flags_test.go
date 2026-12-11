@@ -21,6 +21,7 @@ var testSchema = map[string]any{
 		"include_resolved": map[string]any{"type": "boolean"},
 		"amortize":         map[string]any{"type": []any{"null", "boolean"}},
 		"group_by":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"rules":            map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
 	},
 }
 
@@ -41,12 +42,12 @@ func TestParamsOfEachSchemaType(t *testing.T) {
 		got = append(got, p.flag)
 		kinds[p.name] = p.kind
 	}
-	want := []string{"start-date", "amortize", "group-by", "include-resolved", "minimum", "page"}
+	want := []string{"start-date", "amortize", "group-by", "include-resolved", "minimum", "page", "rules"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("flags %v, want required first, then by name: %v", got, want)
 	}
 	wantKinds := map[string]kind{"start_date": kindString, "page": kindInteger, "minimum": kindNumber,
-		"include_resolved": kindBool, "amortize": kindBool, "group_by": kindStrings}
+		"include_resolved": kindBool, "amortize": kindBool, "group_by": kindStrings, "rules": kindJSON}
 	if !reflect.DeepEqual(kinds, wantKinds) {
 		t.Errorf("kinds %v, want %v", kinds, wantKinds)
 	}
@@ -76,13 +77,14 @@ func TestParamsOfRefusesWhatHasNoFlagForm(t *testing.T) {
 func TestParseArgsSetsOnlyWhatIsGiven(t *testing.T) {
 	args, output, err := parseArgs("test", testParams(t), []string{
 		"--start-date", "2026-10-01", "--page=2", "--minimum", "12.50", "--include-resolved",
-		"--amortize=false", "--group-by", "ServiceName", "--group-by=Tag:team",
+		"--amortize=false", "--group-by", "ServiceName", "--group-by=Tag:team", "--rules", `[{"value":"platform","filter":"costs.service = 'AmazonEKS'"}]`,
 	}, outputJSON)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]any{"start_date": "2026-10-01", "page": int64(2), "minimum": json.Number("12.50"),
-		"include_resolved": true, "amortize": false, "group_by": []string{"ServiceName", "Tag:team"}}
+		"include_resolved": true, "amortize": false, "group_by": []string{"ServiceName", "Tag:team"},
+		"rules": []any{map[string]any{"value": "platform", "filter": "costs.service = 'AmazonEKS'"}}}
 	if !reflect.DeepEqual(args, want) {
 		t.Errorf("args %#v, want %#v", args, want)
 	}
@@ -108,6 +110,8 @@ func TestParseArgsRefusesAWrongCommandLine(t *testing.T) {
 		"bad integer":      {[]string{"--start-date", "x", "--page", "two"}, `--page takes a whole number, not "two"`},
 		"bad number":       {[]string{"--start-date", "x", "--minimum", "lots"}, `--minimum takes a number, not "lots"`},
 		"bad boolean":      {[]string{"--start-date", "x", "--amortize=perhaps"}, `--amortize takes true or false, not "perhaps"`},
+		"bad JSON":         {[]string{"--start-date", "x", "--rules", "[{"}, `--rules takes a JSON array, not "[{"`},
+		"JSON not a list":  {[]string{"--start-date", "x", "--rules", `{"value":"a"}`}, `--rules takes a JSON array`},
 		"missing value":    {[]string{"--start-date"}, "flag needs an argument: --start-date"},
 		"missing required": {[]string{"--page", "1"}, "missing --start-date"},
 		"positional":       {[]string{"--start-date", "x", "extra"}, `unexpected argument "extra"`},

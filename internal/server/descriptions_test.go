@@ -1,12 +1,17 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"reflect"
 	"regexp"
 	"slices"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/costfluent/costfluent-mcp/internal/costfluent"
 )
 
 // contractEnum is the values the contract's schema name takes, its enum and its extensible enum.
@@ -116,6 +121,32 @@ func TestInputDescriptionsListEveryValueTheContractTakes(t *testing.T) {
 			if !regexp.MustCompile(`\b` + regexp.QuoteMeta(value) + `\b`).MatchString(description) {
 				t.Errorf("%T.%s's description leaves out %q, which %s takes: %q", c.input, c.field, value, c.schema, description)
 			}
+		}
+	}
+}
+
+// The API refuses a direct segment without an owner, a product and a cost centre, yet the input
+// schema marks none of them required, because a shared segment takes none. The description is all
+// that tells an assistant, so it names each by the argument the tool takes.
+func TestCreateSegmentDescriptionNamesWhatADirectSegmentNeeds(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {capabilities: costfluent.Capabilities()}})
+	api.setAgentWrites(true)
+	res, err := session(t, srv.URL, tokenSecret).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(res.Tools, func(tool *mcp.Tool) bool { return tool.Name == "create_segment" })
+	if i < 0 {
+		t.Fatal("tools/list holds no create_segment")
+	}
+	tool := res.Tools[i]
+	props := properties(t, tool)
+	for _, arg := range []string{"team_id", "team_label", "product", "cost_centre"} {
+		if _, ok := props[arg]; !ok {
+			t.Errorf("create_segment takes no %s", arg)
+		}
+		if !regexp.MustCompile(`\b` + arg + `\b`).MatchString(tool.Description) {
+			t.Errorf("create_segment's description does not name %s, which a direct segment needs: %q", arg, tool.Description)
 		}
 	}
 }

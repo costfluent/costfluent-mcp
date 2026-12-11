@@ -27,7 +27,7 @@ it will save, and saves only after a yes. It never deletes a report.
 
 1. **Settle what the report holds.** From the request, name the title, the window (`date_interval`
    such as `last30Days`, or `start_date` and `end_date` with `custom`), the period of each point
-   (`date_bin` day, week or month), up to three groupings (`group_by` such as `ServiceName`,
+   (`date_bin` day, week or month), up to four groupings (`group_by` such as `ServiceName`,
    `SubAccount`, `Region`, `Tag:team`), the scope (`filter` in CQL such as
    `costs.provider = 'aws'`) and the chart (`chart_type`, stackedBar unless asked).
 2. **Look for one that exists.** Call `list_cost_reports`. When a report with the same title or the

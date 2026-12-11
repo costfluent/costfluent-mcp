@@ -60,7 +60,7 @@ type FilterArg struct {
 
 // GroupingArgs are the slots a tool breaks costs down by.
 type GroupingArgs struct {
-	GroupBy []string `json:"group_by,omitempty" jsonschema:"up to three groupings, outermost first, such as ServiceName, Provider, Region, SubAccount, or Tag:<key> for a tag key"`
+	GroupBy []string `json:"group_by,omitempty" jsonschema:"up to four groupings, outermost first, such as ServiceName, Provider, Region, SubAccount, or Tag:<key> for a tag key"`
 }
 
 // PageArg is the page of a listing a tool reads.

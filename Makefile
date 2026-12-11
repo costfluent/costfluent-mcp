@@ -38,7 +38,7 @@ smoke:
 			grep -q "^--- PASS: $$test " "$$tmp/out" || { echo "make smoke: $$test did not run and pass, so no tool was called through it"; exit 1; }; \
 		done
 
-## smoke-writes: Call every write tool once against a deployed API and delete what it created (needs COSTFLUENT_MCP_SMOKE_WRITE_API_TOKEN, a token minted for the run, with every write capability, in an organization that lets AI agents create and change objects and holds an anomaly and an open savings finding; revoke it after)
+## smoke-writes: Call every write tool once against a deployed API and delete what it created (needs COSTFLUENT_MCP_SMOKE_WRITE_API_TOKEN, a token minted for the run, with every write capability, in an organization that lets AI agents create and change objects and holds an anomaly, an open savings finding and a cost alert that has fired; revoke it after)
 smoke-writes:
 	@test -n "$$COSTFLUENT_MCP_SMOKE_WRITE_API_TOKEN" || { echo "COSTFLUENT_MCP_SMOKE_WRITE_API_TOKEN is not set"; exit 1; }
 	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \

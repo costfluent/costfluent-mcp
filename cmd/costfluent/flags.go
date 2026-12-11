@@ -20,6 +20,7 @@ const (
 	kindNumber
 	kindBool
 	kindStrings // an array of strings, one flag per element
+	kindJSON    // an array of objects, written as one JSON array
 )
 
 // param is one property of a tool's input schema as a flag.
@@ -114,11 +115,15 @@ func kindOf(s jsonSchema) (kind, error) {
 		return kindBool, nil
 	case "array":
 		if s.Items != nil {
-			if items, err := s.Items.types(); err == nil && slices.Equal(items, []string{"string"}) {
+			items, err := s.Items.types()
+			switch {
+			case err == nil && slices.Equal(items, []string{"string"}):
 				return kindStrings, nil
+			case err == nil && slices.Equal(items, []string{"object"}):
+				return kindJSON, nil
 			}
 		}
-		return 0, errors.New("an array of anything but strings has no flag form")
+		return 0, errors.New("an array of anything but strings or objects has no flag form")
 	}
 	return 0, fmt.Errorf("type %s has no flag form", types[0])
 }
@@ -186,6 +191,12 @@ func (v *argValue) Set(s string) error {
 	case kindStrings:
 		list, _ := v.args[v.p.name].([]string)
 		v.args[v.p.name] = append(list, s)
+	case kindJSON:
+		var list []any
+		if err := json.Unmarshal([]byte(s), &list); err != nil {
+			return fmt.Errorf("--%s takes a JSON array, not %q", v.p.flag, s)
+		}
+		v.args[v.p.name] = list
 	}
 	return nil
 }

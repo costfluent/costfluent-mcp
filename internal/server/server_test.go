@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"math/big"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -140,6 +142,10 @@ type toolCase struct {
 }
 
 var toolCases = []toolCase{
+	{"get_workspace_context", costfluent.CapabilityViewWorkspace, map[string]any{}, `"name":"workspace ws_own"`,
+		map[string]any{"workspace_id": otherWS}},
+	{"search_saved_objects", costfluent.CapabilityViewCostReports, map[string]any{"query": "report"}, `"name":"report in ws_own"`,
+		map[string]any{"query": "report", "workspace_id": otherWS}},
 	{"list_workspaces", costfluent.CapabilityViewWorkspace, map[string]any{}, `"id":"ws_own"`, nil},
 	{"query_costs", costfluent.CapabilityViewCosts, map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31"}, `"workspace":"ws_own"`,
 		map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31", "workspace_id": otherWS}},
@@ -169,6 +175,138 @@ var toolCases = []toolCase{
 		map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31", "workspace_id": otherWS}},
 	{"get_kubernetes_efficiency", costfluent.CapabilityViewCosts, map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31", "level": "cluster"}, `"cluster":"cluster-ws_own"`,
 		map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31", "level": "cluster", "workspace_id": otherWS}},
+	{"get_cost_summary", costfluent.CapabilityViewCosts, map[string]any{"date_interval": "lastMonth"}, `"totalCost":"1234.50000000"`,
+		map[string]any{"date_interval": "lastMonth", "workspace_id": otherWS}},
+	{"translate_cost_filter", costfluent.CapabilityViewCosts, map[string]any{"cost_filter": "costs.provider = 'aws'"}, `"query":"costs.provider = 'aws'"`, nil},
+	{"list_segments", costfluent.CapabilityViewCostAllocation, map[string]any{}, `"id":"seg_1"`, map[string]any{"workspace_id": otherWS}},
+	{"list_allocation_rules", costfluent.CapabilityViewCostAllocation, map[string]any{}, `"name":"rule in ws_own"`, map[string]any{"workspace_id": otherWS}},
+	{"list_allocation_lookups", costfluent.CapabilityViewCostAllocation, map[string]any{}, `"name":"lookup in ws_own"`, map[string]any{"workspace_id": otherWS}},
+	{"get_allocation_coverage", costfluent.CapabilityViewCostAllocation, map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31"},
+		`"costBasis":"ActualCost"`, map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31", "workspace_id": otherWS}},
+	{"preview_allocation_rule", costfluent.CapabilityViewCostAllocation, previewRuleArgs, `"movedCost":"120.00000000"`,
+		withWorkspace(previewRuleArgs, otherWS)},
+	{"trace_cost_line", costfluent.CapabilityViewCostAllocation, traceArgs, `"segmentName":"segment for Amazon EC2"`,
+		withWorkspace(traceArgs, otherWS)},
+	{"list_virtual_tags", costfluent.CapabilityViewTags, map[string]any{}, `"key":"tag in ws_own"`, map[string]any{"workspace_id": otherWS}},
+	{"preview_virtual_tag", costfluent.CapabilityManageTags, previewTagArgs, `"key":"team=platform"`, withWorkspace(previewTagArgs, otherWS)},
+	{"list_cost_alerts", costfluent.CapabilityViewCosts, map[string]any{}, `"id":"cal_1"`, map[string]any{"workspace_id": otherWS}},
+	{"list_dashboards", costfluent.CapabilityViewDashboards, map[string]any{}, `"title":"dashboard in ws_own"`, map[string]any{"workspace_id": otherWS}},
+	{"list_cost_report_subscriptions", costfluent.CapabilityViewCostReportSubscriptions, map[string]any{}, `"name":"subscription in ws_own"`,
+		map[string]any{"workspace_id": otherWS}},
+	{"list_cost_report_subscription_runs", costfluent.CapabilityViewCostReportSubscriptions, map[string]any{"subscription_id": "sub_1"}, `"id":"run_1"`,
+		map[string]any{"subscription_id": "sub_other", "workspace_id": otherWS}},
+	{"preview_cost_report_subscription", costfluent.CapabilityViewCostReportSubscriptions, previewDeliveryArgs, `"subject":"Monthly cost: 1,310.00 USD"`,
+		withWorkspace(previewDeliveryArgs, otherWS)},
+	{"list_delivery_channels", costfluent.CapabilityViewMembers, map[string]any{}, `"id":"app_slack"`, nil},
+	{"list_teams", costfluent.CapabilityViewMembers, map[string]any{}, `"memberCount":3`, nil},
+	{"list_saved_filters", costfluent.CapabilityViewCostReports, map[string]any{}, `"title":"filter in ws_own"`, map[string]any{"workspace_id": otherWS}},
+	{"list_connections", costfluent.CapabilityViewProviders, map[string]any{}, `"id":"prv_aws"`, nil},
+	{"get_collection_status", costfluent.CapabilityViewProviders, map[string]any{}, `"dataThrough":"2026-11-19"`, nil},
+	{"list_business_metrics", costfluent.CapabilityViewCostReports, map[string]any{}, `"name":"metric in ws_own"`, map[string]any{"workspace_id": otherWS}},
+	{"list_business_metric_values", costfluent.CapabilityViewCostReports, map[string]any{"business_metric_id": "bm_1"}, `"amount":"42.00000000"`,
+		map[string]any{"business_metric_id": "bm_1", "workspace_id": otherWS}},
+	{"get_tag_policy", costfluent.CapabilityViewTags, map[string]any{}, `"requiredKeys":["team"]`, map[string]any{"workspace_id": otherWS}},
+	{"get_plan_usage", costfluent.CapabilityViewOrganization, map[string]any{}, `"planCode":"growth"`, nil},
+	{"get_cost_forecast", costfluent.CapabilityViewCosts, map[string]any{}, `"currentMonthForecast":"150.00000000"`, map[string]any{"workspace_id": otherWS}},
+	{"list_cost_alert_events", costfluent.CapabilityViewCosts, map[string]any{"cost_alert_id": "cal_1"}, `"id":"alrt_evt_1"`,
+		map[string]any{"cost_alert_id": "cal_1", "workspace_id": otherWS}},
+	{"preview_cost_alert", costfluent.CapabilityViewCosts, previewAlertArgs, `"firingDays":2`, withWorkspace(previewAlertArgs, otherWS)},
+	{"list_tag_keys", costfluent.CapabilityViewOrganization, map[string]any{}, `"key":"team"`, nil},
+	{"list_cost_estimates", costfluent.CapabilityViewCosts, map[string]any{}, `"id":"cest_1"`, map[string]any{"workspace_id": otherWS}},
+	{"get_cost_change", costfluent.CapabilityViewCosts, map[string]any{"month": "2026-11"}, `"value":"service 1 in ws_own"`,
+		map[string]any{"month": "2026-11", "workspace_id": otherWS}},
+	{"list_cost_movers", costfluent.CapabilityViewCosts, map[string]any{}, `"value":"AmazonEC2 in ws_own"`, map[string]any{"workspace_id": otherWS}},
+	{"list_dimension_values", costfluent.CapabilityViewCosts, map[string]any{"dimension": "ServiceName"}, `"value":"AmazonEC2 in ws_own"`,
+		map[string]any{"dimension": "ServiceName", "workspace_id": otherWS}},
+	{"preview_cost_report", costfluent.CapabilityViewCosts, map[string]any{"date_interval": "lastMonth"}, `"keys":["ws_own"]`,
+		map[string]any{"date_interval": "lastMonth", "workspace_id": otherWS}},
+	{"get_cost_change_tree", costfluent.CapabilityViewCosts, map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31", "group_by": []string{"ServiceName"}},
+		`"value":"AmazonEC2 in ws_own"`, map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31", "group_by": []string{"ServiceName"}, "workspace_id": otherWS}},
+	{"get_dashboard_widget_data", costfluent.CapabilityViewDashboards, map[string]any{"dashboard_id": "dsh_1", "widget_id": "wdg_1"}, `"keys":["widget wdg_1"]`,
+		map[string]any{"dashboard_id": "dsh_1", "widget_id": "wdg_1", "workspace_id": otherWS}},
+	{"suggest_group_by", costfluent.CapabilityViewCosts, map[string]any{"month": "2026-11"}, `"group_by":"SubAccount"`,
+		map[string]any{"month": "2026-11", "workspace_id": otherWS}},
+}
+
+// previewRuleArgs and previewTagArgs are a candidate allocation rule and virtual tag.
+var (
+	previewRuleArgs     = map[string]any{"start_date": "2026-11-01", "end_date": "2026-11-30", "filter": "costs.service = 'AmazonEC2'", "segment_id": "seg_1"}
+	traceArgs           = map[string]any{"provider": "aws", "service_name": "Amazon EC2", "tags": []map[string]any{{"key": "env", "value": "Prod"}}}
+	previewDeliveryArgs = map[string]any{"cost_report_id": reportID, "schedule_type": "weekly", "app_key": "slack",
+		"blocks": []map[string]any{{"kind": "summary"}, {"kind": "topGroups", "limit": 10}}}
+	previewAlertArgs = map[string]any{"threshold_type": "absolute", "threshold_value": "100", "filter": "costs.service = 'AmazonEC2'",
+		"days": 45, "message_day": "2026-12-08", "app_key": "slack"}
+	previewTagArgs = map[string]any{"key": "team", "collapsed_tag_keys": []string{"team", "Team"},
+		"rules":     []map[string]any{{"value": "platform", "filter": "costs.service = 'AmazonEKS'"}},
+		"value_map": []map[string]any{{"spellings": []string{"plat"}, "value": "platform"}}}
+)
+
+// withWorkspace is args naming workspace too.
+func withWorkspace(args map[string]any, workspace string) map[string]any {
+	named := maps.Clone(args)
+	named["workspace_id"] = workspace
+	return named
+}
+
+// alsoNeeds are the capabilities a tool's allowed call needs beside the one it is served by: a
+// dashboard widget's data reads the widget's report and its costs too.
+var alsoNeeds = map[string][]costfluent.Capability{
+	"get_dashboard_widget_data":        {costfluent.CapabilityViewCosts},
+	"preview_allocation_rule":          {costfluent.CapabilityViewCosts},
+	"preview_virtual_tag":              {costfluent.CapabilityViewCosts},
+	"preview_cost_report_subscription": {costfluent.CapabilityViewCosts, costfluent.CapabilityViewCostReports},
+}
+
+// A trace sends the typed line as the API names its dimensions, its tags as key and value pairs, and
+// a draft or a candidate rule only when named.
+func TestTraceCostLineSendsTheTypedLine(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: []costfluent.Capability{costfluent.CapabilityViewCostAllocation}}})
+	cs := session(t, srv.URL, tokenSecret)
+
+	res := call(t, cs, "trace_cost_line", map[string]any{"provider": "aws", "service_name": "Amazon EC2", "region": "eu-central-1",
+		"charge_date": "2026-12-01", "tags": []map[string]any{{"key": "env", "value": "Prod"}},
+		"draft_virtual_tag_id": "vt_1", "candidate_filter": "costs.service = 'Amazon EC2'", "candidate_segment_id": "seg_2", "candidate_priority": 10})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	sent := writesOf(api.received())
+	if len(sent) != 1 || sent[0].path != "/v1/allocation/trace" {
+		t.Fatalf("sent %+v, want one trace", sent)
+	}
+	body := sent[0].body
+	row, _ := body["row"].(map[string]any)
+	tags, _ := row["tags"].([]any)
+	rule, _ := body["candidateRule"].(map[string]any)
+	if body["workspaceId"] != ownWS || body["draftVirtualTagId"] != "vt_1" || row["provider"] != "aws" || row["serviceName"] != "Amazon EC2" ||
+		row["region"] != "eu-central-1" || row["chargeDate"] != "2026-12-01" || len(tags) != 1 ||
+		rule["segmentId"] != "seg_2" || rule["priority"] != float64(10) {
+		t.Errorf("sent %v", body)
+	}
+	if tag, _ := tags[0].(map[string]any); tag["key"] != "env" || tag["value"] != "Prod" {
+		t.Errorf("sent tags %v, want env=Prod", tags)
+	}
+
+	if res := call(t, cs, "trace_cost_line", map[string]any{"service_name": "Amazon S3"}); res.IsError {
+		t.Fatal(text(res))
+	}
+	before := len(api.received())
+	res = call(t, cs, "trace_cost_line", map[string]any{"service_name": "Amazon S3", "candidate_filter": "costs.service = 'Amazon S3'", "candidate_segment_id": "seg_2"})
+	if !res.IsError || !strings.Contains(text(res), "give all three or none") || len(api.received()) != before {
+		t.Errorf("a candidate rule without its priority: %s, %d requests, want refused before any", text(res), len(api.received())-before)
+	}
+
+	sent = writesOf(api.received())
+	for _, key := range []string{"draftVirtualTagId", "candidateRule"} {
+		if v, ok := sent[1].body[key]; ok {
+			t.Errorf("sent %s %v with nothing named for it", key, v)
+		}
+	}
+	row, _ = sent[1].body["row"].(map[string]any)
+	for _, key := range []string{"tags", "region", "provider"} {
+		if v, ok := row[key]; ok {
+			t.Errorf("sent row %s %v with nothing typed for it", key, v)
+		}
+	}
 }
 
 func TestEveryToolIsCovered(t *testing.T) {
@@ -231,7 +369,7 @@ func TestEachToolAllowedDeniedAndCrossWorkspace(t *testing.T) {
 				}
 			}
 			api, srv := newFakeAPI(t, map[string]token{
-				allowed: {workspace: ownWS, capabilities: []costfluent.Capability{tc.capability}},
+				allowed: {workspace: ownWS, capabilities: append([]costfluent.Capability{tc.capability}, alsoNeeds[tc.name]...)},
 				denied:  {workspace: ownWS, capabilities: without},
 			})
 
@@ -328,7 +466,7 @@ func TestQueryCostsPassesItsQueryThrough(t *testing.T) {
 
 	res := call(t, cs, "query_costs", map[string]any{
 		"start_date": "2026-09-01", "end_date": "2026-09-30", "granularity": "month",
-		"group_by": []string{"ServiceName", "Tag:team"}, "filter": "costs.provider = 'aws'", "measure": "usage",
+		"group_by": []string{"ServiceName", "Tag:team", "Region", "Provider"}, "filter": "costs.provider = 'aws'", "measure": "usage",
 		"amortize": true, "page": 2, "limit": 99999,
 	})
 	if res.IsError {
@@ -343,7 +481,7 @@ func TestQueryCostsPassesItsQueryThrough(t *testing.T) {
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
 	}
-	if got := q["groupBy"]; !slices.Equal(got, []string{"ServiceName", "Tag:team"}) {
+	if got := q["groupBy"]; !slices.Equal(got, []string{"ServiceName", "Tag:team", "Region", "Provider"}) {
 		t.Errorf("groupBy = %v", got)
 	}
 	var out CostsResult
@@ -473,6 +611,24 @@ func TestQueryCostsSendsTheAmount(t *testing.T) {
 	}
 	if q := api.lastQuery("/v1/costs"); q.Get("amount") != "contracted" {
 		t.Errorf("query %v, want amount=contracted", q)
+	}
+}
+
+// A count of a dimension is written as a grouping is, so a tag's key travels with it; resources are
+// counted without one.
+func TestQueryCostsSendsWhatACountCounts(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+	cs := session(t, srv.URL, tokenSecret)
+
+	for countOf, want := range map[string]string{"SubAccount": "SubAccount", "Tag:team": "Tag:team", " ": ""} {
+		res := call(t, cs, "query_costs", map[string]any{"date_interval": "lastMonth", "measure": "count", "count_of": countOf})
+		if res.IsError {
+			t.Fatal(text(res))
+		}
+		q := api.lastQuery("/v1/costs")
+		if got, sent := q["countOf"]; (want == "") == sent || q.Get("countOf") != want {
+			t.Errorf("count_of %q: query countOf %v (sent %v), want %q", countOf, got, sent, want)
+		}
 	}
 }
 
@@ -870,7 +1026,7 @@ func TestNewFailsOnATokenTheAPIRefuses(t *testing.T) {
 // A token holding none of the capabilities the tools need would serve an assistant nothing, and an
 // assistant shows no log, so the server refuses to start and names every capability it looks for.
 func TestNewFailsOnATokenWithNoReadCapability(t *testing.T) {
-	_, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: []costfluent.Capability{costfluent.CapabilityViewProviders}}})
+	_, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: []costfluent.Capability{costfluent.CapabilityViewAuditLog}}})
 	client := costfluent.NewClient(costfluent.WithAPIKey(tokenSecret), costfluent.WithBaseURL(srv.URL))
 
 	_, _, err := New(context.Background(), client, "test")
@@ -904,8 +1060,8 @@ func TestNewNamesTheAgentWritesSettingToAWriteOnlyToken(t *testing.T) {
 		named        bool
 	}{
 		"a write-only token with the setting off":       {[]costfluent.Capability{costfluent.CapabilityCreateBudget}, false, true},
-		"a token with no write capability, setting off": {[]costfluent.Capability{costfluent.CapabilityViewProviders}, false, false},
-		"a token with no write capability, setting on":  {[]costfluent.Capability{costfluent.CapabilityViewProviders}, true, false},
+		"a token with no write capability, setting off": {[]costfluent.Capability{costfluent.CapabilityViewAuditLog}, false, false},
+		"a token with no write capability, setting on":  {[]costfluent.Capability{costfluent.CapabilityViewAuditLog}, true, false},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -1387,26 +1543,94 @@ func TestAListToolGivenAnIDReadsThatOneRow(t *testing.T) {
 // every page holds a workspace's whole listing at once, which the hosted server holds in a container
 // every organization shares. A list tool missing from the table fails the sweep, so the next one
 // joins it; list_skills reads the skills built into the server, no API listing.
+// With run_id the runs list answers what that run sent, read with the channel kind and language
+// asked; without one, a channel kind or language has nothing to choose and is refused.
+func TestListCostReportSubscriptionRunsReadsOneRun(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+	cs := session(t, srv.URL, tokenSecret)
+	res := call(t, cs, "list_cost_report_subscription_runs", map[string]any{"subscription_id": "sub_1", "run_id": "run_1",
+		"app_key": "slack", "language": "de"})
+	if res.IsError || !strings.Contains(text(res), `"subject":"Monthly cost: 1,204.50 USD"`) || strings.Contains(text(res), `"items"`) {
+		t.Fatalf("one run: %s, want what it sent and no list", text(res))
+	}
+	if q := api.lastQuery("/v1/cost-report-subscriptions/sub_1/runs/run_1"); q.Get("appKey") != "slack" || q.Get("language") != "de" {
+		t.Errorf("the run was read with %v, want appKey slack and language de", q)
+	}
+	before := len(api.received())
+	res = call(t, cs, "list_cost_report_subscription_runs", map[string]any{"subscription_id": "sub_1", "app_key": "slack"})
+	if !res.IsError || !strings.Contains(text(res), "run_id") {
+		t.Errorf("app_key without run_id: %s, want a refusal naming run_id", text(res))
+	}
+	if n := len(api.received()) - before; n != 0 {
+		t.Errorf("the refused call made %d requests", n)
+	}
+}
+
+// A team's members are not an assistant's to read: the list's answer holds the count alone, and no
+// team detail, which names them, is read.
+func TestListTeamsNamesNoMember(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {capabilities: []costfluent.Capability{costfluent.CapabilityViewMembers}}})
+	cs := session(t, srv.URL, tokenSecret)
+	res := call(t, cs, "list_teams", map[string]any{})
+	if res.IsError {
+		t.Fatalf("list_teams: %s", text(res))
+	}
+	for _, leak := range []string{teamMemberEmail, "Ana Platform", "usr_1", `"members"`, "Runs the clusters"} {
+		if strings.Contains(text(res), leak) {
+			t.Errorf("list_teams passed on %s: %s", leak, text(res))
+		}
+	}
+	if !strings.Contains(text(res), `"isSystemTeam":true`) {
+		t.Errorf("list_teams does not say which team is Everyone: %s", text(res))
+	}
+	for _, e := range api.received() {
+		if e.path != "/v1/teams" && e.path != "/v1/me" {
+			t.Errorf("list_teams read %s %s", e.method, e.path)
+		}
+	}
+}
+
 func TestEveryListToolReadsOnePagePerCall(t *testing.T) {
 	tools := map[string]struct {
 		path string
 		args map[string]any
 	}{
-		"list_workspaces":    {"/v1/workspaces", map[string]any{}},
-		"list_cost_reports":  {"/v1/cost-reports", map[string]any{}},
-		"list_annotations":   {"/v1/annotations", map[string]any{}},
-		"list_change_events": {"/v1/change-events", map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31"}},
-		"list_events":        {"/v1/events", map[string]any{}},
-		"list_budgets":       {"/v1/budgets", map[string]any{}},
-		"list_anomalies":     {"/v1/anomalies", map[string]any{}},
-		"list_savings_items": {"/v1/savings-items", map[string]any{}},
-		"list_commitments":   {"/v1/commitments", map[string]any{}},
-		"query_costs":        {"/v1/costs", map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31"}},
+		"list_workspaces":                    {"/v1/workspaces", map[string]any{}},
+		"list_cost_reports":                  {"/v1/cost-reports", map[string]any{}},
+		"list_annotations":                   {"/v1/annotations", map[string]any{}},
+		"list_change_events":                 {"/v1/change-events", map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31"}},
+		"list_events":                        {"/v1/events", map[string]any{}},
+		"list_budgets":                       {"/v1/budgets", map[string]any{}},
+		"list_anomalies":                     {"/v1/anomalies", map[string]any{}},
+		"list_savings_items":                 {"/v1/savings-items", map[string]any{}},
+		"list_commitments":                   {"/v1/commitments", map[string]any{}},
+		"query_costs":                        {"/v1/costs", map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31"}},
+		"list_segments":                      {"/v1/segments", map[string]any{}},
+		"list_allocation_rules":              {"/v1/allocation/rules", map[string]any{}},
+		"list_allocation_lookups":            {"/v1/allocation/lookups", map[string]any{}},
+		"list_virtual_tags":                  {"/v1/virtual-tags", map[string]any{}},
+		"list_cost_alerts":                   {"/v1/cost-alerts", map[string]any{}},
+		"list_dashboards":                    {"/v1/dashboards", map[string]any{}},
+		"list_cost_report_subscriptions":     {"/v1/cost-report-subscriptions", map[string]any{}},
+		"list_cost_report_subscription_runs": {"/v1/cost-report-subscriptions/sub_1/runs", map[string]any{"subscription_id": "sub_1"}},
+		"list_saved_filters":                 {"/v1/saved-filters", map[string]any{}},
+		"list_connections":                   {"/v1/providers", map[string]any{}},
+		"list_business_metrics":              {"/v1/business-metrics", map[string]any{}},
+		"list_business_metric_values":        {"/v1/business-metrics/bm_1/values", map[string]any{"business_metric_id": "bm_1"}},
+		"list_cost_alert_events":             {"/v1/cost-alerts/cal_1/events", map[string]any{"cost_alert_id": "cal_1"}},
+		"list_tag_keys":                      {"/v1/tag-keys", map[string]any{}},
+		"list_delivery_channels":             {"/v1/apps", map[string]any{}},
+		"list_teams":                         {"/v1/teams", map[string]any{}},
+		"list_cost_estimates":                {"/v1/cost-estimates", map[string]any{}},
 	}
+	// The API answers these whole, with no page to ask for: the movers are five per dimension, and
+	// the values of a slot one answer that says when more matched.
+	unpaged := []string{"list_cost_movers", "list_dimension_values"}
 	registered := map[string]bool{}
 	for _, e := range Catalog() {
 		registered[e.Name] = true
-		if _, swept := tools[e.Name]; strings.HasPrefix(e.Name, "list_") && !swept && !slices.Contains(skillsTools, e.Name) {
+		if _, swept := tools[e.Name]; strings.HasPrefix(e.Name, "list_") && !swept && !slices.Contains(skillsTools, e.Name) &&
+			!slices.Contains(unpaged, e.Name) {
 			t.Errorf("%s is a list tool the sweep does not call: add it with the path it reads", e.Name)
 		}
 	}
@@ -1428,6 +1652,27 @@ func TestEveryListToolReadsOnePagePerCall(t *testing.T) {
 				t.Errorf("page 1 of a two-page listing: next_page %d, want 2", out.NextPage)
 			}
 		})
+	}
+}
+
+// A channel's config holds a Slack or Teams webhook's address and can hold a webhook's signing
+// secret: the API redacts them, and the tool passes on neither, redacted or not.
+func TestListDeliveryChannelsNeverReturnsConfig(t *testing.T) {
+	_, srv := newFakeAPI(t, map[string]token{tokenSecret: {capabilities: allCapabilities}})
+	res := call(t, session(t, srv.URL, tokenSecret), "list_delivery_channels", map[string]any{})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	got := text(res)
+	for _, leak := range []string{"config", "signingSecret", channelConfig, channelSecret} {
+		if strings.Contains(got, leak) {
+			t.Errorf("list_delivery_channels passed on %q: %s", leak, got)
+		}
+	}
+	for _, want := range []string{`"id":"app_slack"`, `"key":"slack"`, `"name":"#finops"`, `"isEnabled":true`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("list_delivery_channels lost %s: %s", want, got)
+		}
 	}
 }
 
@@ -1674,7 +1919,7 @@ func namesEveryCapability(t *testing.T, err error) {
 }
 
 func TestBuildRefusesATokenNoToolCanUse(t *testing.T) {
-	_, err := Build(costfluent.NewClient(), &costfluent.Me{TokenName: "narrow", Capabilities: []costfluent.Capability{"viewProviders"}}, Options{Version: "test"})
+	_, err := Build(costfluent.NewClient(), &costfluent.Me{TokenName: "narrow", Capabilities: []costfluent.Capability{costfluent.CapabilityViewAuditLog}}, Options{Version: "test"})
 	if err == nil || !strings.Contains(err.Error(), string(costfluent.CapabilityViewWorkspace)) {
 		t.Fatalf("err = %v, want one naming the capabilities the tools need", err)
 	}
@@ -2330,5 +2575,325 @@ func TestGetCostReportSnapshotsReadsOneMonthWithWhatMovedIt(t *testing.T) {
 	}
 	if got.Months != nil {
 		t.Errorf("one month also listed the months: %+v", got.Months)
+	}
+}
+
+func TestSuggestGroupByRanksTheDimensionThatHoldsTheChange(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+	res := call(t, session(t, srv.URL, tokenSecret), "suggest_group_by", map[string]any{"month": "2026-11"})
+	var out GroupBySuggestions
+	decode(t, res, &out)
+
+	// Of a change of 100: one account holds all of it, the top three resources 70, the top three
+	// owners 60, and the top three of ten even services 30.
+	var order []string
+	var shares []float64
+	for _, s := range out.Suggestions {
+		order = append(order, s.GroupBy)
+		shares = append(shares, s.Share)
+	}
+	if want := []string{"SubAccount", "ResourceName", "Segment", "ServiceName"}; !slices.Equal(order, want) {
+		t.Fatalf("ranked %v, want %v", order, want)
+	}
+	if want := []float64{1, 0.7, 0.6, 0.3}; !slices.Equal(shares, want) {
+		t.Errorf("shares %v, want %v", shares, want)
+	}
+	if first := out.Suggestions[0]; first.Dimension != costfluent.CostChangeDimensionAccount || !slices.Equal(first.Top, []string{"account 1 in " + ownWS}) {
+		t.Errorf("first suggestion %+v", first)
+	}
+	if last := out.Suggestions[3]; len(last.Top) != suggestedTop {
+		t.Errorf("the service suggestion names %v, want the top %d", last.Top, suggestedTop)
+	}
+	if n := api.requestCount("/v1/costs/change"); n != len(costfluent.CostChangeDimensions()) {
+		t.Errorf("%d change reads, want one per dimension", n)
+	}
+	sent(t, api.lastQuery("/v1/costs/change"), map[string]string{"workspaceId": ownWS, "month": "2026-11", "topN": "3", "dimension": "owner"})
+}
+
+func TestTopShareIsTheMeanOverTheCurrenciesThatChanged(t *testing.T) {
+	component := func(change string) costfluent.CostChangeComponent {
+		return costfluent.CostChangeComponent{Value: change, Change: costfluent.Decimal(change)}
+	}
+	cases := []struct {
+		name       string
+		currencies []costfluent.CostChangeCurrency
+		want       *big.Rat
+	}{
+		{"one currency, a fall counted by its size", []costfluent.CostChangeCurrency{
+			{BillingCurrency: "USD", Residual: "-25", Components: []costfluent.CostChangeComponent{component("-75")}}}, big.NewRat(3, 4)},
+		{"two currencies, each its own share", []costfluent.CostChangeCurrency{
+			{BillingCurrency: "USD", Residual: "0", Components: []costfluent.CostChangeComponent{component("40")}},
+			{BillingCurrency: "EUR", Residual: "10", Components: []costfluent.CostChangeComponent{component("10")}}}, big.NewRat(3, 4)},
+		{"a currency that did not change is left out", []costfluent.CostChangeCurrency{
+			{BillingCurrency: "USD", Residual: "0", Components: []costfluent.CostChangeComponent{component("5")}},
+			{BillingCurrency: "EUR", Residual: "0"}}, big.NewRat(1, 1)},
+		{"no change at all", []costfluent.CostChangeCurrency{{BillingCurrency: "USD", Residual: "0"}}, new(big.Rat)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, _, err := topShare(tc.currencies)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Cmp(tc.want) != 0 {
+				t.Errorf("share %s, want %s", got.RatString(), tc.want.RatString())
+			}
+		})
+	}
+	if _, _, err := topShare([]costfluent.CostChangeCurrency{{Residual: "not a number"}}); err == nil {
+		t.Error("an amount that does not parse was ranked")
+	}
+
+	// A currency that did not change names nothing, though the API ranks its flat components.
+	_, names, err := topShare([]costfluent.CostChangeCurrency{
+		{BillingCurrency: "EUR", Residual: "0", Components: []costfluent.CostChangeComponent{
+			{Value: "Hetzner Cloud", Change: "0"}, {Value: "Hetzner Storage", Change: "0"}, {Value: "Hetzner DNS", Change: "0"}}},
+		{BillingCurrency: "USD", Residual: "0", Components: []costfluent.CostChangeComponent{{Value: "Amazon EC2", Change: "500"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Amazon EC2"}; !slices.Equal(names, want) {
+		t.Errorf("top %v, want %v", names, want)
+	}
+
+	// Each currency ranks its own three, so the names are the distinct ones, first currency first.
+	_, names, err = topShare([]costfluent.CostChangeCurrency{
+		{BillingCurrency: "USD", Residual: "0", Components: []costfluent.CostChangeComponent{
+			{Value: "Amazon EC2", Change: "40"}, {Value: "Amazon S3", Change: "20"}, {Value: "AWS Lambda", Change: "5"}}},
+		{BillingCurrency: "EUR", Residual: "0", Components: []costfluent.CostChangeComponent{
+			{Value: "Amazon S3", Change: "30"}, {Value: "Amazon EC2", Change: "10"}, {Value: "Amazon RDS", Change: "2"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Amazon EC2", "Amazon S3", "AWS Lambda"}; !slices.Equal(names, want) {
+		t.Errorf("top %v, want %v", names, want)
+	}
+}
+
+func TestChangeReadsSayThePlanLacksTheFeature(t *testing.T) {
+	refusing := func(code string) *mcp.ClientSession {
+		api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+		api.override = func(w http.ResponseWriter, r *http.Request) bool {
+			if !strings.HasPrefix(r.URL.Path, "/v1/costs/change") {
+				return false
+			}
+			problem(w, http.StatusUnprocessableEntity, code, "Plan upgrade required", "Change investigation is part of Growth.")
+			return true
+		}
+		return session(t, srv.URL, tokenSecret)
+	}
+	cs := refusing(costfluent.CodePlanUpgradeRequired)
+	for _, tool := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"get_cost_change", map[string]any{"month": "2026-11"}},
+		{"list_cost_movers", map[string]any{}},
+		{"get_cost_change_tree", map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31", "group_by": []string{"ServiceName"}}},
+		{"suggest_group_by", map[string]any{"month": "2026-11"}},
+	} {
+		ae := refusal(t, call(t, cs, tool.name, tool.args))
+		if ae.Status != http.StatusUnprocessableEntity || ae.Code != costfluent.CodePlanUpgradeRequired || ae.Retryable ||
+			ae.Detail != planUpgradeDetail+"Change investigation is part of Growth." {
+			t.Errorf("%s: %+v", tool.name, ae)
+		}
+	}
+
+	// Another refusal with the same status keeps the API's words alone.
+	ae := refusal(t, call(t, refusing("validation_failed"), "get_cost_change", map[string]any{"month": "2026-11"}))
+	if ae.Detail != "Change investigation is part of Growth." {
+		t.Errorf("a validation refusal reads %q", ae.Detail)
+	}
+}
+
+const fakeConsole = "https://console.costfluent.test"
+
+// consoleLinks are every console_url in a tool's result, at any depth.
+func consoleLinks(t *testing.T, res *mcp.CallToolResult) []string {
+	t.Helper()
+	var doc any
+	decode(t, res, &doc)
+	var links []string
+	var walk func(any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			for k, child := range v {
+				if s, ok := child.(string); ok && k == "console_url" {
+					links = append(links, s)
+				}
+				walk(child)
+			}
+		case []any:
+			for _, child := range v {
+				walk(child)
+			}
+		}
+	}
+	walk(doc)
+	return links
+}
+
+// A widget's data needs viewCostReports only when its report charts a business metric, as the
+// Public API asks; the tool passes the API's refusal of that widget on.
+func TestWidgetDataNeedsViewCostReportsOnlyForAUnitCost(t *testing.T) {
+	plain := []costfluent.Capability{costfluent.CapabilityViewDashboards, costfluent.CapabilityViewCosts}
+	_, srv := newFakeAPI(t, map[string]token{
+		tokenSecret:   {workspace: ownWS, capabilities: plain},
+		"cfk_ws_unit": {workspace: ownWS, capabilities: append(slices.Clone(plain), costfluent.CapabilityViewCostReports)},
+	})
+	cs := session(t, srv.URL, tokenSecret)
+	if res := call(t, cs, "get_dashboard_widget_data", map[string]any{"dashboard_id": "dsh_1", "widget_id": "wdg_1"}); res.IsError {
+		t.Errorf("a plain widget without viewCostReports: %s", text(res))
+	}
+	res := call(t, cs, "get_dashboard_widget_data", map[string]any{"dashboard_id": "dsh_1", "widget_id": unitCostWidget})
+	if !res.IsError || !strings.Contains(text(res), string(costfluent.CapabilityViewCostReports)) {
+		t.Errorf("a unit cost widget without viewCostReports: %s, want the API's refusal naming it", text(res))
+	}
+	if res := call(t, session(t, srv.URL, "cfk_ws_unit"), "get_dashboard_widget_data", map[string]any{"dashboard_id": "dsh_1", "widget_id": unitCostWidget}); res.IsError {
+		t.Errorf("a unit cost widget with viewCostReports: %s", text(res))
+	}
+}
+
+func TestConsoleLinksOpenTheWorkspaceTheyRead(t *testing.T) {
+	linking := []struct {
+		tool string
+		args map[string]any
+		path string // the link's path, or its start for a list's rows
+	}{
+		{"list_cost_reports", map[string]any{}, "/cost-reports/" + reportID},
+		{"list_dashboards", map[string]any{}, "/dashboards/dsh_1"},
+		{"get_cost_report_data", map[string]any{"cost_report_id": reportID}, "/cost-reports/" + reportID},
+		{"get_dashboard_widget_data", map[string]any{"dashboard_id": "dsh_1", "widget_id": "wdg_1"}, "/dashboards/dsh_1"},
+		{"preview_cost_report", map[string]any{"date_interval": "lastMonth"}, "/cost-reports/new"},
+	}
+	// An organization token reading another workspace than the first: the link opens the one read.
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {capabilities: allCapabilities}})
+	api.setConsoleURL(fakeConsole)
+	cs := session(t, srv.URL, tokenSecret)
+	for _, l := range linking {
+		args := maps.Clone(l.args)
+		args["workspace_id"] = otherWS
+		links := consoleLinks(t, call(t, cs, l.tool, args))
+		if len(links) == 0 {
+			t.Errorf("%s returned no console_url", l.tool)
+		}
+		for _, link := range links {
+			u, err := url.Parse(link)
+			if err != nil || u.Scheme+"://"+u.Host != fakeConsole || u.Path != l.path || u.Query().Get("ws") != otherWS {
+				t.Errorf("%s links %s, want %s%s?ws=%s", l.tool, link, fakeConsole, l.path, otherWS)
+			}
+		}
+	}
+
+	// An API that names no console gets no link, never one to a guessed host.
+	api, srv = newFakeAPI(t, map[string]token{tokenSecret: {capabilities: allCapabilities}})
+	cs = session(t, srv.URL, tokenSecret)
+	for _, l := range linking {
+		args := maps.Clone(l.args)
+		args["workspace_id"] = ownWS
+		if links := consoleLinks(t, call(t, cs, l.tool, args)); len(links) > 0 {
+			t.Errorf("%s linked %v with no consoleUrl in /v1/me", l.tool, links)
+		}
+	}
+	if n := api.requestCount("/v1/cost-filters/translate"); n != 0 {
+		t.Errorf("%d filter translations for links no API asked for", n)
+	}
+}
+
+// previewLinkGolden is the console address preview_cost_report links a full definition to, which
+// the console's report-draft unit test parses back into the same definition, so a parameter either
+// side renames fails one of the two.
+const previewLinkGolden = "testdata/preview-link.txt"
+
+func TestThePreviewLinkIsTheGolden(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+	api.setConsoleURL(fakeConsole)
+	const filter = `[{"field":"ServiceName","operator":"In","values":["Amazon EC2"]}]`
+	res := call(t, session(t, srv.URL, tokenSecret), "preview_cost_report", map[string]any{
+		"date_interval": "lastMonth", "date_bin": "month", "chart_type": "stackedBar", "group_by": []string{"ServiceName", "Tag:team"},
+		"filter": filter, "measure": "cost", "amount": "billed", "include_credits": true, "include_tax": false, "show_forecast": false,
+		"compare_to_last_period": true, "comparison_mode": "samePeriodLastYear", "unit_cost_metric_id": "bmt_requests",
+	})
+	links := consoleLinks(t, res)
+	if len(links) != 1 {
+		t.Fatalf("links %v, want one", links)
+	}
+	if *update {
+		if err := os.WriteFile(previewLinkGolden, []byte(links[0]+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(previewLinkGolden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := links[0] + "\n"; got != string(want) {
+		t.Errorf("preview link\n%s\nwant (%s, rerun with -update after checking the console parses it)\n%s", got, previewLinkGolden, want)
+	}
+	if n := api.requestCount("/v1/cost-filters/translate"); n != 0 {
+		t.Errorf("a filter already a JSON document was translated %d times", n)
+	}
+	for _, e := range api.received() {
+		if e.path != "/v1/cost-reports/preview" {
+			continue
+		}
+		groupBy, _ := json.Marshal(e.body["groupBy"])
+		if e.body["workspaceId"] != ownWS || e.body["dateInterval"] != "lastMonth" || e.body["filter"] != filter ||
+			string(groupBy) != `[{"dimension":"ServiceName"},{"dimension":"Tag","key":"team"}]` {
+			t.Errorf("the preview sent %v", e.body)
+		}
+		holds(t, e.body, map[string]any{"settings": map[string]any{"amount": "billed", "compareToLastPeriod": true, "comparisonMode": "samePeriodLastYear",
+			"includeCredits": true, "includeTax": false, "measure": "cost", "showForecast": false, "unitCostMetricId": "bmt_requests"}})
+		return
+	}
+	t.Error("no preview was sent")
+}
+
+func TestThePreviewLinkCarriesACqlFilterAsItsDocument(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+	api.setConsoleURL(fakeConsole)
+	cql := "costs.provider = 'aws'"
+	links := consoleLinks(t, call(t, session(t, srv.URL, tokenSecret), "preview_cost_report", map[string]any{"filter": cql, "start_date": "2026-10-01", "end_date": "2026-10-31"}))
+	if len(links) != 1 {
+		t.Fatalf("links %v, want one", links)
+	}
+	u, err := url.Parse(links[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The fake API translates every filter to translatedFilter, which the console reads quoted.
+	quoted, _ := json.Marshal(translatedFilter)
+	if q := u.Query(); q.Get("filter") != string(quoted) || q.Get("interval") != "Custom" || q.Get("from") != "2026-10-01" || q.Get("to") != "2026-10-31" {
+		t.Errorf("link %s", links[0])
+	}
+	sent(t, api.lastQuery("/v1/cost-filters/translate"), map[string]string{"filter": cql})
+}
+
+// The console draws no hourly report and refuses an address asking for one, so an hourly preview
+// answers its data with no link, while a daily one links.
+func TestThePreviewLinksOnlyWhatTheConsoleDraws(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+	api.setConsoleURL(fakeConsole)
+	cs := session(t, srv.URL, tokenSecret)
+	res := call(t, cs, "preview_cost_report", map[string]any{"date_interval": "last3Days", "date_bin": "hour"})
+	if res.IsError {
+		t.Fatalf("refused: %s", text(res))
+	}
+	if links := consoleLinks(t, res); len(links) != 0 {
+		t.Errorf("an hourly preview links %v", links)
+	}
+	links := consoleLinks(t, call(t, cs, "preview_cost_report", map[string]any{"date_interval": "last3Days", "date_bin": "day"}))
+	if len(links) != 1 {
+		t.Fatalf("links %v, want one", links)
+	}
+	u, err := url.Parse(links[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := u.Query(); q.Get("granularity") != "Day" || q.Get("interval") != "Last3Days" {
+		t.Errorf("link %s", links[0])
 	}
 }
