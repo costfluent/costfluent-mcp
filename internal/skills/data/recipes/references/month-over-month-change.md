@@ -8,6 +8,7 @@ Last month against the month before, per provider and service: each one's cost i
 
 1. `query_costs` with date interval lastMonth, granularity month, grouped by `Provider` then `ServiceName`.
 2. `query_costs` with the month before as a custom start and end date, the same grouping.
+3. `get_cost_change` with the last month's `month` (YYYY-MM): the change split by service, its components and residual adding up to it, to say which services carry the change; it needs change investigation in the organization's plan, and without it the two reads above still answer.
 
 ## Confirm before
 

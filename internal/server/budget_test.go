@@ -23,8 +23,8 @@ import (
 // message.
 const (
 	readOnlyBudgetBytes = 59_000  // a Read only token, writes off
-	fullBudgetBytes     = 123_500 // every capability, writes on
-	toolBudgetBytes     = 3_500   // any one tool
+	fullBudgetBytes     = 130_000 // every capability, writes on
+	toolBudgetBytes     = 4_000   // any one tool
 )
 
 // modelBytes is the compact JSON of what a model reads of tool: its name, description and input

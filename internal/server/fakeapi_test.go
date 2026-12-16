@@ -333,7 +333,8 @@ func (api *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/v1/allocation/lookups":
 		reply(w, listing(r, []map[string]any{
 			{"id": "alk_1", "name": "lookup in " + ws, "keyField": "SubAccount", "entryCount": 1, "createdAt": "2026-01-01T00:00:00Z",
-				"columns": []map[string]any{{"name": "team", "defaultValue": "unowned", "preferTagKey": "team"}}}}))
+				"columns":  []map[string]any{{"name": "team", "defaultValue": "unowned", "preferTagKey": "team"}},
+				"patterns": lookupPatterns}}))
 	case "/v1/allocation/coverage":
 		reply(w, map[string]any{"startDate": q.Get("startDate"), "endDate": q.Get("endDate"), "costBasis": q.Get("costBasis"),
 			"currencies": []map[string]any{{"billingCurrency": "USD", "totalCost": "100.00000000", "unallocatedCost": "20.00000000", "coverage": 0.8,
@@ -458,7 +459,7 @@ func (api *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]any{"links": twoPages(r),
 			"data": []map[string]any{{"id": "bud_1", "name": "budget in " + ws, "amount": "100.00000000", "currency": "USD",
 				"startDate": "2026-01-01", "intervalCount": 1, "intervalUnit": "month", "status": "active", "state": "onTrack",
-				"currentSpend": "40.00000000", "budgetedToDate": "45.00000000",
+				"currentSpend": "40.00000000", "budgetedToDate": "45.00000000", "costAmount": "contracted",
 				"unconverted": []map[string]any{{"currency": "EUR", "amount": "12.34567890"}}, "historyFloor": "2026-04-06"}}})
 	case "/v1/budgets/bud_1/grid":
 		// The grid route names the budget alone and holds no workspace; the tool reads the
@@ -625,6 +626,12 @@ const markedFiring = "alrt_evt_marked"
 // refused with the API's 409 conflict.
 const closedFinding = "sav_closed"
 
+// lookupPatterns are the fake lookup table's patterns, the narrower one first as the API tries them.
+var lookupPatterns = []map[string]any{
+	{"pattern": "^prod-data-", "values": []string{"data"}, "validUntil": "2026-10-01"},
+	{"pattern": "^prod-", "values": []string{"platform"}},
+}
+
 // translatedFilter is the document the fake API translates every CQL filter to, in the clause-array
 // shape the Public API writes.
 const translatedFilter = `[{"field":"Provider","operator":"In","values":["aws"]}]`
@@ -770,8 +777,9 @@ var objectRoutes = map[string]objectRoute{
 	"GET /v1/budgets/{id}":      {[]costfluent.Capability{costfluent.CapabilityViewBudgets}, http.StatusOK, fakeBudget},
 	"GET /v1/allocation/lookups/{id}": {[]costfluent.Capability{costfluent.CapabilityViewCostAllocation}, http.StatusOK, func(ids []string, _ map[string]any) any {
 		return map[string]any{"id": ids[0], "name": "lookup " + ids[0], "keyField": "SubAccount", "entryCount": 1, "createdAt": "2026-01-01T00:00:00Z",
-			"columns": []map[string]any{{"name": "team", "defaultValue": "unowned", "preferTagKey": "team"}},
-			"entries": []map[string]any{{"key": "123456789012", "values": []string{"search"}, "validFrom": "2026-03-01"}}}
+			"columns":  []map[string]any{{"name": "team", "defaultValue": "unowned", "preferTagKey": "team"}},
+			"entries":  []map[string]any{{"key": "123456789012", "values": []string{"search"}, "validFrom": "2026-03-01"}},
+			"patterns": lookupPatterns}
 	}},
 	"PUT /v1/budgets/{id}":             {[]costfluent.Capability{costfluent.CapabilityUpdateBudget}, http.StatusOK, fakeBudget},
 	"POST /v1/cost-alerts":             {[]costfluent.Capability{costfluent.CapabilityManageAlerts}, http.StatusCreated, created("cal_new")},

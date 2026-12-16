@@ -1,6 +1,6 @@
 ---
 name: recipes
-description: A library of ready cost jobs for Costfluent, each a short card naming its outcome, the tools to call in order, what to confirm before any save and what it leaves behind. Covers savings by owner, expiring commitments, Kubernetes idle cost, AI spend by model, untagged cost, credits, invoice totals, month over month change, a weekly services report, a budget dashboard, the cost of a pull request or of a recurring job, and more. Use when someone asks for one of these jobs, or for a report, check or dashboard that a card matches.
+description: A library of ready cost jobs for Costfluent, each a short card naming its outcome, the tools to call in order, what to confirm before any save and what it leaves behind. Covers savings by owner, expiring commitments, Kubernetes idle cost, AI spend by model, untagged cost, credits, invoice totals, month over month change, a weekly services report, a report sent to a channel every week, Kubernetes cost by namespace, an environment tag, team showback, a spike alert, a budget dashboard, the cost of a pull request or of a recurring job, and more. Use when someone asks for one of these jobs, or for a report, check or dashboard that a card matches.
 license: Apache-2.0
 metadata:
   writes: "true"
@@ -56,5 +56,10 @@ Use this skill when a request matches a known cost job: "build me a weekly servi
 | `environment-costs` | Spend per environment from the environment tag |
 | `seller-and-marketplace-spend` | Spend per seller, marketplace sellers apart from the cloud |
 | `explain-a-report-slice` | What lies inside one group and period of a saved report |
-| `cost-of-a-pull-request` | A pull request's planned monthly cost change, posted when you agree |
+| `cost-of-a-pull-request` | A pull request's planned monthly cost change against the measured one, posted after a yes |
 | `recurring-event-cost` | Each occurrence of a recurring job and its mean and spread |
+| `weekly-report-to-a-channel` | A saved report sent to a Slack, Teams or email channel every week, scheduled after a yes |
+| `kubernetes-namespace-weekly-report` | Kubernetes cost per namespace per week, saved as a weekly report after a yes |
+| `environment-virtual-tag` | One environment value on every cost from tags and accounts, saved as a virtual tag after a yes |
+| `team-showback-segments` | Each team's cost as a segment claimed by allocation rules, saved after a yes |
+| `spike-alert-with-replay` | A daily spike alert replayed over the last 45 days, saved after a yes |

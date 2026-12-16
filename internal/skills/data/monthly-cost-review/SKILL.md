@@ -1,6 +1,6 @@
 ---
 name: monthly-cost-review
-description: Run a monthly cost review with Costfluent's read-only tools. Reads the month against the month before by provider and service, the detected anomalies and the notes on those days, the budgets at risk, the open savings and commitment coverage, and writes one review a team can act on. Use when someone asks for the monthly review, a month-end summary, or what changed in cloud spend this month.
+description: Run a monthly cost review with Costfluent's read-only tools. Reads the month against the month before by provider and service and what explains the change, the detected anomalies and the notes on those days, the budgets at risk, the open savings and commitment coverage, and writes one review a team can act on. Use when someone asks for the monthly review, a month-end summary, or what changed in cloud spend this month.
 license: Apache-2.0
 ---
 
@@ -11,10 +11,11 @@ about it. It reads Costfluent and changes nothing.
 
 ## Before you start
 
-- `query_costs` and `get_commitment_coverage` need **View costs**, `list_anomalies` **View
-  anomalies**, `list_annotations` **View cost reports**, `list_budgets` **View budgets**,
-  `list_savings_items` **View savings**. When a tool is missing, leave its part of the review
-  out and say which capability the token lacks.
+- `query_costs`, `get_cost_change`, `list_cost_movers` and `get_commitment_coverage` need **View
+  costs**, and the two change tools also need change investigation in the organization's plan;
+  `list_anomalies` needs **View anomalies**, `list_annotations` **View cost reports**,
+  `list_budgets` **View budgets**, `list_savings_items` **View savings**. When a tool is missing,
+  leave its part of the review out and say which capability the token lacks.
 - Without the MCP server, run the same tool as a command: `costfluent query-costs --date-interval lastMonth --granularity month --group-by Provider --group-by ServiceName`.
 
 ## Steps
@@ -23,15 +24,19 @@ about it. It reads Costfluent and changes nothing.
    (or the month the user names, as `start_date` and `end_date`), `granularity` month and
    `group_by` `Provider` then `ServiceName`; call it again for the month before. List the five
    largest changes in both directions.
-2. **What was detected.** Call `list_anomalies` with `start_date` and `end_date` for the month.
+2. **What explains it.** Call `get_cost_change` with the `month` (YYYY-MM): the month's change
+   against the one before, split by service, its components and residual adding up to it; again
+   with `dimension` account or owner when the user asks who. `list_cost_movers` with the month's
+   `start_date` and `end_date` names the largest increases by service and by account.
+3. **What was detected.** Call `list_anomalies` with `start_date` and `end_date` for the month.
    Each anomaly names the service, day, expected and actual cost and its contributors.
-3. **What people wrote.** Call `list_annotations` for the month: members' notes and the markers
+4. **What people wrote.** Call `list_annotations` for the month: members' notes and the markers
    budgets and alerts left as they fired.
-4. **Budgets.** Call `list_budgets` and name each budget at risk or over, with its spend against
+5. **Budgets.** Call `list_budgets` and name each budget at risk or over, with its spend against
    the amount budgeted to date.
-5. **Open savings.** Call `list_savings_items` with `tab` toReview and `sort` largestSaving; give
+6. **Open savings.** Call `list_savings_items` with `tab` toReview and `sort` largestSaving; give
    the three largest with their estimated monthly saving.
-6. **Commitments.** Call `get_commitment_coverage` for the month with `granularity` month; give the
+7. **Commitments.** Call `get_commitment_coverage` for the month with `granularity` month; give the
    coverage, utilization and unused commitment per provider.
 
 ## Read the answer

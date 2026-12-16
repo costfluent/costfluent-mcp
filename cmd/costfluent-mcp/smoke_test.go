@@ -59,11 +59,11 @@ func TestSmokeAgainstADeployedAPI(t *testing.T) {
 	end := time.Now().UTC()
 	window := map[string]any{"start_date": end.AddDate(0, 0, -7).Format(time.DateOnly), "end_date": end.Format(time.DateOnly)}
 	var reportID, budgetID string
-	orgToken := false
+	orgToken := smokeOrgToken(ctx, t, cs, tools.Tools, workspace)
 	for _, tool := range tools.Tools {
 		args := map[string]any{}
 		switch tool.Name {
-		case "list_workspaces":
+		case "list_workspaces", "get_workspace_context":
 			continue // called above
 		case "query_costs", "get_commitment_coverage", "list_change_events", "get_allocation_coverage":
 			maps.Copy(args, window)
@@ -113,13 +113,6 @@ func TestSmokeAgainstADeployedAPI(t *testing.T) {
 		}
 		text := smokeCall(ctx, t, cs, tool.Name, args)
 		switch tool.Name {
-		case "get_workspace_context":
-			var out struct {
-				Token struct {
-					Type string `json:"type"`
-				} `json:"token"`
-			}
-			orgToken = json.Unmarshal([]byte(text), &out) == nil && out.Token.Type == costfluent.TokenTypeOrganization
 		case "list_cost_reports":
 			var out struct {
 				Reports []struct {
@@ -234,6 +227,32 @@ func smokeWorkspace(ctx context.Context, t *testing.T, cs *mcp.ClientSession, to
 	}
 	t.Logf("acting in workspace %s", listed.Items[0].ID)
 	return listed.Items[0].ID
+}
+
+// smokeOrgToken calls get_workspace_context and reports whether it names an organization token.
+// It runs before the loop over the tools because tools/list answers in name order, which puts
+// get_collection_status and get_plan_usage, an organization token's reads, before it.
+func smokeOrgToken(ctx context.Context, t *testing.T, cs *mcp.ClientSession, tools []*mcp.Tool, workspace string) bool {
+	t.Helper()
+	i := slices.IndexFunc(tools, func(tool *mcp.Tool) bool { return tool.Name == "get_workspace_context" })
+	if i < 0 {
+		return false
+	}
+	args := map[string]any{}
+	if workspace != "" && takes(tools[i], "workspace_id") {
+		args["workspace_id"] = workspace
+	}
+	text := smokeCall(ctx, t, cs, "get_workspace_context", args)
+	var out struct {
+		Token struct {
+			Type string `json:"type"`
+		} `json:"token"`
+	}
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		t.Fatalf("get_workspace_context answered no token: %v\n%s", err, text)
+	}
+	t.Logf("the token is a %s token", out.Token.Type)
+	return out.Token.Type == costfluent.TokenTypeOrganization
 }
 
 // takes reports whether the tool's input schema has the argument.
