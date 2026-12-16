@@ -69,7 +69,7 @@ var writeCases = []writeCase{
 	{name: "update_budget", capability: costfluent.CapabilityUpdateBudget, destructive: true, idempotent: true,
 		args:   map[string]any{"budget_id": "bud_1", "name": "Renamed"},
 		method: http.MethodPut, path: "/v1/budgets/bud_1",
-		body: map[string]any{"name": "Renamed"}, absent: []string{"alerts", "appIds", "periods", "clearSegment", "clearCostReport"},
+		body: map[string]any{"name": "Renamed"}, absent: []string{"alerts", "appIds", "periods", "clearSegment", "clearCostReport", "costAmount"},
 		wantInOK:          `"id":"bud_1"`,
 		crossWorkspace:    map[string]any{"budget_id": "bud_other", "name": "Renamed"},
 		crossOrganization: map[string]any{"budget_id": "bud_foreign", "name": "Renamed"}},
@@ -497,6 +497,50 @@ func TestCostReportSubscriptionDaysAndBlocks(t *testing.T) {
 	}
 }
 
+// An alert's breakdowns go as given on create; an update naming none sends none, so the API keeps
+// the stored ones, clear_blocks sends the empty list that removes them, and both at once are refused
+// before any write.
+func TestCostAlertBlocks(t *testing.T) {
+	api, cs := writer(t)
+	blocks := []map[string]any{{"kind": "topGroups", "group_by": []string{"Region"}},
+		{"kind": "changes", "limit": 20, "group_by": []string{"ServiceName", "Tag:team"}}}
+	if res := call(t, cs, "create_cost_alert", map[string]any{"name": "Growth", "threshold_type": "percentageIncrease",
+		"threshold_value": "20", "comparison_period": "previousWeek", "blocks": blocks}); res.IsError {
+		t.Fatalf("create refused: %s", text(res))
+	}
+	wire := []map[string]any{{"kind": "topGroups", "groupBy": []map[string]any{{"dimension": "Region"}}},
+		{"kind": "changes", "limit": 20, "groupBy": []map[string]any{{"dimension": "ServiceName"}, {"dimension": "Tag", "key": "team"}}}}
+	holds(t, lastWrite(t, api).body, map[string]any{"blocks": wire})
+
+	if res := call(t, cs, "update_cost_alert", map[string]any{"cost_alert_id": "cal_1", "name": "Renamed"}); res.IsError {
+		t.Fatalf("update refused: %s", text(res))
+	}
+	if _, sent := lastWrite(t, api).body["blocks"]; sent {
+		t.Error("an update naming no blocks sent blocks, which would replace the stored ones")
+	}
+
+	if res := call(t, cs, "update_cost_alert", map[string]any{"cost_alert_id": "cal_1", "blocks": blocks[:1]}); res.IsError {
+		t.Fatalf("update refused: %s", text(res))
+	}
+	holds(t, lastWrite(t, api).body, map[string]any{"blocks": wire[:1]})
+
+	if res := call(t, cs, "update_cost_alert", map[string]any{"cost_alert_id": "cal_1", "clear_blocks": true}); res.IsError {
+		t.Fatalf("clearing refused: %s", text(res))
+	}
+	if got, sent := lastWrite(t, api).body["blocks"]; !sent || got == nil || len(got.([]any)) != 0 {
+		t.Errorf("clear_blocks sent blocks %v (sent %v), want the empty list", got, sent)
+	}
+
+	before := len(writesOf(api.received()))
+	res := call(t, cs, "update_cost_alert", map[string]any{"cost_alert_id": "cal_1", "clear_blocks": true, "blocks": blocks[:1]})
+	if !res.IsError || !strings.Contains(text(res), "clear_blocks") {
+		t.Errorf("blocks with clear_blocks: %s, want a refusal naming both", text(res))
+	}
+	if n := len(writesOf(api.received())); n != before {
+		t.Errorf("the contradictory call wrote %d times", n-before)
+	}
+}
+
 // The API replaces a subscription's channels with the list an update sends, so added channels go
 // after every channel it holds, under the version read with them, and a call adding none sends no list.
 func TestUpdateCostReportSubscriptionKeepsItsChannels(t *testing.T) {
@@ -796,9 +840,16 @@ func TestEveryWriteToolSendsEachOptionalInputUnderItsOwnKey(t *testing.T) {
 			want: map[string]any{"name": "Tokens", "currency": "USD", "amount": "5000", "startDate": "2026-12-01", "intervalCount": 3,
 				"intervalUnit": "month", "measure": "usage", "usageUnit": "Tokens", "costReportId": reportID, "segmentId": "seg_platform",
 				"alerts": []map[string]any{{"thresholdPercent": 50, "basis": "actual"}}, "appIds": []string{"app_mail", "app_slack"}}},
+		sends{name: "create_budget/cost amount", tool: "create_budget",
+			args: map[string]any{"name": "Platform", "currency": "USD", "amount": "5000", "segment_id": "seg_platform", "cost_amount": "contracted"},
+			want: map[string]any{"name": "Platform", "currency": "USD", "amount": "5000", "segmentId": "seg_platform", "costAmount": "contracted"}},
 		sends{name: "update_budget", tool: "update_budget",
 			args: map[string]any{"budget_id": "bud_1", "name": "Platform 2027", "amount": "7500.25", "cost_report_id": "rpt_platform", "segment_id": "seg_data"},
 			want: map[string]any{"name": "Platform 2027", "amount": "7500.25", "costReportId": "rpt_platform", "segmentId": "seg_data"}},
+		// A cost amount alone is a change worth sending.
+		sends{name: "update_budget/cost amount", tool: "update_budget",
+			args: map[string]any{"budget_id": "bud_1", "cost_amount": "billed"},
+			want: map[string]any{"costAmount": "billed"}},
 		sends{name: "create_cost_alert", tool: "create_cost_alert",
 			args: map[string]any{"name": "EC2 week over week", "threshold_type": "percentageIncrease", "threshold_value": "25",
 				"comparison_period": "previousWeek", "minimum_amount": "50", "provider_ids": []string{"prv_1", "prv_2"},
@@ -842,6 +893,13 @@ func TestEveryWriteToolSendsEachOptionalInputUnderItsOwnKey(t *testing.T) {
 		sends{name: "update_cost_alert/unit cost scale", tool: "update_cost_alert",
 			args: map[string]any{"cost_alert_id": "cal_1", "unit_cost_scale": 1000000},
 			want: map[string]any{"unitCostScale": 1000000}},
+		sends{name: "create_cost_alert/contracted", tool: "create_cost_alert",
+			args: map[string]any{"name": "Contracted spend", "threshold_type": "absolute", "threshold_value": "500", "amount": "contracted"},
+			want: map[string]any{"name": "Contracted spend", "thresholdType": "absolute", "thresholdValue": "500", "amount": "contracted"}},
+		// An amount alone is a change worth sending.
+		sends{name: "update_cost_alert/amount", tool: "update_cost_alert",
+			args: map[string]any{"cost_alert_id": "cal_1", "amount": "effective"},
+			want: map[string]any{"amount": "effective"}},
 		sends{name: "create_annotation/whole workspace", tool: "create_annotation",
 			args: map[string]any{"text": "Deployed api 2.4", "whole_workspace": true, "tags": []string{"release", "env:prod"},
 				"url": "https://ci.example.com/runs/42", "context": []string{"commit=3f2a9c1", " env = production "},
@@ -853,6 +911,49 @@ func TestEveryWriteToolSendsEachOptionalInputUnderItsOwnKey(t *testing.T) {
 		sends{name: "create_dashboard", tool: "create_dashboard",
 			args: map[string]any{"title": "October", "date_interval": "custom", "date_bin": "week", "start_date": "2026-10-01", "end_date": "2026-10-31"},
 			want: map[string]any{"title": "October", "dateInterval": "custom", "dateBin": "week", "startDate": "2026-10-01", "endDate": "2026-10-31"}},
+		sends{name: "create_dashboard/described, owned and with a context", tool: "create_dashboard",
+			args: map[string]any{"title": "Platform", "description": "What the platform team spends", "tags": []string{"platform"},
+				"owner_id": "usr_owner", "comparison_mode": "previousPeriod", "context_group_by": []string{"Tag:team"}, "amount": "effective"},
+			want: map[string]any{"title": "Platform", "description": "What the platform team spends", "tags": []string{"platform"},
+				"ownerId": "usr_owner", "context": map[string]any{"comparisonMode": "previousPeriod",
+					"groupBy": []map[string]any{{"dimension": "Tag", "key": "team"}}, "amount": "effective"}}},
+		sends{name: "update_dashboard/context, tags and owner", tool: "update_dashboard",
+			args: map[string]any{"dashboard_id": "dsh_1", "amount": "billed", "tags": []string{"finance"}, "owner_id": "usr_owner"},
+			want: map[string]any{"context": map[string]any{"amount": "billed"}, "tags": []string{"finance"}, "ownerId": "usr_owner"}},
+		sends{name: "update_dashboard/clear context", tool: "update_dashboard",
+			args: map[string]any{"dashboard_id": "dsh_1", "clear_context": true},
+			want: map[string]any{"context": map[string]any{}}},
+		sends{name: "add_dashboard_widget/budget", tool: "add_dashboard_widget",
+			args: map[string]any{"dashboard_id": "dsh_1", "title": "Cloud budget", "type": "budget", "budget_id": "bud_cloud",
+				"column": 0, "row": 0, "width": 6, "height": 4},
+			want: map[string]any{"type": "budget", "budgetId": "bud_cloud", "title": "Cloud budget"}},
+		sends{name: "add_dashboard_widget/options", tool: "add_dashboard_widget",
+			args: map[string]any{"dashboard_id": "dsh_1", "title": "Year", "cost_report_id": reportID, "column": 0, "row": 0, "width": 6,
+				"height": 4, "palette": "vivid", "range_interval": "last12Months", "range_bin": "month", "use_dashboard_grouping": true},
+			want: map[string]any{"options": map[string]any{"palette": "vivid", "useDashboardGrouping": true,
+				"range": map[string]any{"dateInterval": "last12Months", "dateBin": "month"}}}},
+		sends{name: "add_dashboard_widget/table", tool: "add_dashboard_widget",
+			args: map[string]any{"dashboard_id": "dsh_1", "title": "Top services", "cost_report_id": reportID, "display": "table",
+				"column": 0, "row": 0, "width": 6, "height": 4, "table_view": "group", "table_sort": "changePercent",
+				"table_direction": "ascending", "table_hide_empty_rows": true, "table_top": 10, "table_decimals": 0,
+				"table_show_previous_cost": true, "table_show_change": false, "table_show_change_percent": false},
+			want: map[string]any{"display": "table", "options": map[string]any{"table": map[string]any{"view": "group", "sort": "changePercent",
+				"direction": "ascending", "hideEmptyRows": true, "top": 10, "decimals": 0, "showPreviousCost": true, "showChange": false,
+				"showChangePercent": false}}}},
+		// Each flag's values across the two table cases differ from every other flag's, so a swap
+		// between any two fails one of them.
+		sends{name: "add_dashboard_widget/table flags", tool: "add_dashboard_widget",
+			args: map[string]any{"dashboard_id": "dsh_1", "title": "Top services", "cost_report_id": reportID, "display": "table",
+				"column": 0, "row": 0, "width": 6, "height": 4, "table_hide_empty_rows": true,
+				"table_show_previous_cost": false, "table_show_change": true, "table_show_change_percent": false},
+			want: map[string]any{"options": map[string]any{"table": map[string]any{"hideEmptyRows": true,
+				"showPreviousCost": false, "showChange": true, "showChangePercent": false}}}},
+		sends{name: "update_dashboard_widget/table view", tool: "update_dashboard_widget",
+			args: map[string]any{"dashboard_id": "dsh_1", "widget_id": "wdg_1", "table_view": "period"},
+			want: map[string]any{"options": map[string]any{"table": map[string]any{"view": "period"}}}},
+		sends{name: "update_dashboard_widget/options", tool: "update_dashboard_widget",
+			args: map[string]any{"dashboard_id": "dsh_1", "widget_id": "wdg_1", "range_comparison": "samePeriodLastYear"},
+			want: map[string]any{"options": map[string]any{"range": map[string]any{"comparisonMode": "samePeriodLastYear"}}}},
 	)
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -863,6 +964,20 @@ func TestEveryWriteToolSendsEachOptionalInputUnderItsOwnKey(t *testing.T) {
 			holds(t, lastWrite(t, api).body, c.want)
 		})
 	}
+}
+
+// The API replaces a widget's range and table whole, so the update tool says so where a model reads
+// it, or a call changing one member would silently reset the rest.
+func TestUpdateDashboardWidgetSaysARangeOrTableReplacesTheWhole(t *testing.T) {
+	for _, tool := range servedTools(t, costfluent.Capabilities(), true) {
+		if tool.Name == "update_dashboard_widget" {
+			if !strings.Contains(tool.Description, "any range_ argument replaces the widget's whole range and any table_ argument its whole table") {
+				t.Errorf("update_dashboard_widget does not say a range or table argument replaces the whole: %s", tool.Description)
+			}
+			return
+		}
+	}
+	t.Fatal("no update_dashboard_widget tool served")
 }
 
 // The API replaces a budget's thresholds with the list an update sends, so a call adding one sends
@@ -1346,6 +1461,25 @@ func TestPreviewCostAlertAnswersTheDaysMessage(t *testing.T) {
 	sent := api.received()[before:]
 	if len(sent) != 1 || sent[0].path != "/v1/cost-alerts/preview" {
 		t.Errorf("sent %v, want the preview alone", sent)
+	}
+}
+
+// A preview on another amount sends it, as create_cost_alert would save it.
+func TestPreviewCostAlertSendsTheAmount(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: []costfluent.Capability{costfluent.CapabilityViewCosts}}})
+	cs := session(t, srv.URL, tokenSecret)
+	before := len(api.received())
+
+	args := map[string]any{"amount": "contracted"}
+	for k, v := range previewAlertArgs {
+		args[k] = v
+	}
+	if res := call(t, cs, "preview_cost_alert", args); res.IsError {
+		t.Fatal(text(res))
+	}
+	sent := api.received()[before:]
+	if len(sent) != 1 || sent[0].body["amount"] != "contracted" {
+		t.Errorf("sent %+v, want one preview with amount contracted", sent)
 	}
 }
 

@@ -124,7 +124,7 @@ func (h *handlers) tools() []toolDef {
 		{"list_budgets", costfluent.CapabilityViewBudgets, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_budgets",
-				Description: tenantText("List a workspace's budgets with their measure, amount, current spend, amount budgeted to date and state (onTrack, atRisk, over), the spend in other currencies it does not count (unconverted), and the date its spend counts from when the plan's history starts inside the period (historyFloor). The current spend and state leave the unconverted spend out, so a budget can read onTrack while its scope is over. A budget whose measure is usage counts a quantity in its usageUnit, not money in its currency. Needs the viewBudgets capability (“View budgets”)."),
+				Description: tenantText("List a workspace's budgets with their measure, amount, current spend, amount budgeted to date and state (onTrack, atRisk, over), the spend in other currencies it does not count (unconverted), and the date its spend counts from when the plan's history starts inside the period (historyFloor). The current spend and state leave the unconverted spend out, so a budget can read onTrack while its scope is over. costAmount is the cost a workspace or segment budget counts (billed, effective, list or contracted), null when it counts its report's. A budget whose measure is usage counts a quantity in its usageUnit, not money in its currency. Needs the viewBudgets capability (“View budgets”)."),
 				Annotations: readOnly("List budgets"),
 			}, handle(h.listBudgets))
 		}, reads},
@@ -201,7 +201,7 @@ func (h *handlers) tools() []toolDef {
 		{"list_allocation_lookups", costfluent.CapabilityViewCostAllocation, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_allocation_lookups",
-				Description: tenantText("List a workspace's allocation lookup tables, each a column set keyed on one cost row field, without entries; or one by its ID with every entry and the days it is in force. Needs the viewCostAllocation capability (“View cost allocation”)."),
+				Description: tenantText("List a workspace's allocation lookup tables, each a column set keyed on one cost row field with the patterns that fill keys no entry names, in the order they are tried, without entries; or one by its ID with every entry and the days it is in force. Needs the viewCostAllocation capability (“View cost allocation”)."),
 				Annotations: readOnly("List allocation lookup tables"),
 			}, handle(h.listAllocationLookups))
 		}, reads},
@@ -453,21 +453,21 @@ func (h *handlers) tools() []toolDef {
 		{"update_budget", costfluent.CapabilityUpdateBudget, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "update_budget",
-				Description: writeText("Change a budget: its name, every period's amount, the saved cost report or segment it measures, or more alert thresholds. Only the fields given change; adding thresholds keeps every threshold the budget has, which reads the budget first and needs viewBudgets (“View budgets”) too. Needs the updateBudget capability (“Update budgets”)."),
+				Description: writeText("Change a budget: its name, every period's amount, the saved cost report or segment it measures, the cost amount it counts, or more alert thresholds. Only the fields given change; adding thresholds keeps every threshold the budget has, which reads the budget first and needs viewBudgets (“View budgets”) too. Needs the updateBudget capability (“Update budgets”)."),
 				Annotations: changes("Update budget", true, true),
 			}, handle(h.updateBudget))
 		}, writes},
 		{"create_cost_alert", costfluent.CapabilityManageAlerts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "create_cost_alert",
-				Description: writeText("Create a cost alert: it watches a workspace's cost, narrowed by connections and a filter, and notifies its channels when the cost crosses its threshold. A condition alert takes the condition: fields; it or an anomaly alert takes one group_by to fire per value. Needs the manageAlerts capability (“Manage cost alerts”); reading it back needs viewCosts (“View costs”)."),
+				Description: writeText("Create a cost alert: it watches a workspace's cost, narrowed by connections and a filter, and notifies its channels when it crosses its threshold. A condition alert takes the condition: fields; it or an anomaly alert takes one group_by to fire per value. Needs the manageAlerts capability (“Manage cost alerts”); reading it back needs viewCosts (“View costs”)."),
 				Annotations: changes("Create cost alert", false, false),
 			}, handle(h.createCostAlert))
 		}, writes},
 		{"update_cost_alert", costfluent.CapabilityManageAlerts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "update_cost_alert",
-				Description: writeText("Change a cost alert: only the fields given change, but any condition: field replaces the whole condition; add_app_ids reads the alert first, with viewCosts (“View costs”). Needs the manageAlerts capability (“Manage cost alerts”)."),
+				Description: writeText("Change a cost alert: only the fields given change, but a condition: field replaces the whole condition; add_app_ids reads the alert first, with viewCosts (“View costs”). Needs the manageAlerts capability (“Manage cost alerts”)."),
 				Annotations: changes("Update cost alert", true, true),
 			}, handle(h.updateCostAlert))
 		}, writes},
@@ -530,7 +530,7 @@ func (h *handlers) tools() []toolDef {
 		{"add_dashboard_widget", costfluent.CapabilityUpdateDashboard, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "add_dashboard_widget",
-				Description: writeText("Add a widget to a dashboard: a saved cost report drawn as a chart, a table or a KPI, or a text widget. Without a position it goes below the widgets the dashboard has, half its width, which reads the dashboard first and needs viewDashboards (“View dashboards”) too. Needs the updateDashboard capability (“Update dashboards”), and viewCostReports (“View cost reports”), which the API checks."),
+				Description: writeText("Add a widget to a dashboard: a saved cost report drawn as a chart, a table or a KPI, a budget's standing, or a text widget. Without a position it goes below the widgets the dashboard has, half its width, which reads the dashboard first and needs viewDashboards (“View dashboards”) too. Needs the updateDashboard capability (“Update dashboards”), and viewCostReports (“View cost reports”) for a report or viewBudgets (“View budgets”) for a budget, which the API checks."),
 				Annotations: changes("Add dashboard widget", false, false),
 			}, handle(h.addDashboardWidget))
 		}, writes},
@@ -649,14 +649,14 @@ func (h *handlers) tools() []toolDef {
 		{"update_dashboard", costfluent.CapabilityUpdateDashboard, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "update_dashboard",
-				Description: writeText("Change a dashboard, as list_dashboards names it: its title, description, window or date grouping. Only the fields given change." + dateIntervalNames + " Needs the updateDashboard capability (“Update dashboards”)."),
+				Description: writeText("Change a dashboard, as list_dashboards names it: its title, description, window, date grouping, tags or owner, or comparison_mode, context_group_by and amount, which change together, so one left out is cleared. Only the fields given change." + dateIntervalNames + " Needs the updateDashboard capability (“Update dashboards”)."),
 				Annotations: changes("Update dashboard", true, true),
 			}, handle(h.updateDashboard))
 		}, writes},
 		{"update_dashboard_widget", costfluent.CapabilityUpdateDashboard, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "update_dashboard_widget",
-				Description: writeText("Change a dashboard widget, as list_dashboards names it for one dashboard: its title, how a report widget draws (chart, table or kpi), a text widget's words, or its place, given as all four of column, row, width and height. Only the fields given change. Needs the updateDashboard capability (“Update dashboards”)."),
+				Description: writeText("Change a dashboard widget, as list_dashboards names it for one dashboard: its title, how a report widget draws (chart, table or kpi), a text widget's words, a report widget's options, or its place, given as all four of column, row, width and height. Only the fields given change, but any range_ argument replaces the widget's whole range and any table_ argument its whole table, so give every member to keep. Needs the updateDashboard capability (“Update dashboards”)."),
 				Annotations: changes("Update dashboard widget", true, true),
 			}, handle(h.updateDashboardWidget))
 		}, writes},
@@ -800,7 +800,7 @@ type QueryCostsInput struct {
 	Granularity string `json:"granularity,omitempty" jsonschema:"the period of each row: day, week, month, quarter, cumulative for daily points that each carry the window's running total, or hour for UTC hours (each row's hour) over at most 31 days within the last 62, from the connections with hourly cost on, meta.connectionsWithoutHours naming the others; day when omitted"`
 	GroupingArgs
 	FilterArg
-	Measure  string `json:"measure,omitempty" jsonschema:"cost, usage (consumed quantity) or count (distinct resources); cost when omitted"`
+	Measure  string `json:"measure,omitempty" jsonschema:"cost, usage (consumed quantity), normalizedUsage (EC2 and RDS instance hours weighted by size) or count (distinct resources); cost when omitted"`
 	CountOf  string `json:"count_of,omitempty" jsonschema:"for measure count, what to count instead of resources, written as group_by: SubAccount, Tag:<key>"`
 	Amortize *bool  `json:"amortize,omitempty" jsonschema:"true (the default) for effective cost, false for billed"`
 	Amount   string `json:"amount,omitempty" jsonschema:"billed, effective, list or contracted cost, over amortize; meta.amountUnstated names providers left out"`
@@ -1616,6 +1616,7 @@ type TraceCostLineInput struct {
 	Namespace          string        `json:"namespace,omitempty" jsonschema:"the Kubernetes namespace, typed here rather than as a tag"`
 	ChargeCategory     string        `json:"charge_category,omitempty" jsonschema:"the FOCUS charge category, such as Usage"`
 	ChargeDate         string        `json:"charge_date,omitempty" jsonschema:"the day the line was charged, YYYY-MM-DD"`
+	UsageUnit          string        `json:"usage_unit,omitempty" jsonschema:"the unit the line's usage is measured in, such as Hours, which a pool split by a usage metric matched on usage unit reads"`
 	Tags               []TraceTagArg `json:"tags,omitempty" jsonschema:"the line's tags, at most 50, each key once"`
 	DraftVirtualTagID  string        `json:"draft_virtual_tag_id,omitempty" jsonschema:"a virtual tag whose saved draft to trace too, as list_virtual_tags names it"`
 	CandidateFilter    string        `json:"candidate_filter,omitempty" jsonschema:"an unsaved allocation rule's cost filter (CQL), such as costs.service = 'Amazon EC2', tried against the saved rules; needs candidate_segment_id and candidate_priority"`
@@ -1642,6 +1643,7 @@ func (h *handlers) traceCostLine(ctx context.Context, in TraceCostLineInput) (co
 		Provider: costfluent.ProviderKey(in.Provider), BillingAccount: in.BillingAccount, SubAccount: in.SubAccount,
 		ServiceName: in.ServiceName, ServiceCategory: in.ServiceCategory, Region: in.Region, ResourceGroup: in.ResourceGroup,
 		Cluster: in.Cluster, Namespace: in.Namespace, ChargeCategory: in.ChargeCategory, ChargeDate: in.ChargeDate,
+		UsageUnit: in.UsageUnit,
 	}
 	for _, tag := range in.Tags {
 		row.Tags = append(row.Tags, costfluent.TraceCostLineTag{Key: tag.Key, Value: tag.Value})
@@ -1899,6 +1901,7 @@ type PreviewCostAlertInput struct {
 	CostAlertConditionArgs
 	GroupingArgs
 	Severity string `json:"severity,omitempty" jsonschema:"info, warning or critical"`
+	Amount   string `json:"amount,omitempty" jsonschema:"billed, effective, list or contracted cost; amountUnstated names providers left out"`
 	UnitCostArgs
 	Days       *int   `json:"days,omitempty" jsonschema:"settled days replayed, 1 to 90"`
 	MessageDay string `json:"message_day,omitempty" jsonschema:"the replayed day whose message to show, YYYY-MM-DD; it must notify"`
@@ -1924,7 +1927,7 @@ func (h *handlers) previewCostAlert(ctx context.Context, in PreviewCostAlertInpu
 		ProviderIDs: in.ProviderIDs, Filter: optional(in.Filter), Days: in.Days,
 		Condition: in.condition(), GroupBy: grouping, Severity: optional(in.Severity), Name: optional(in.Name),
 		UnitCostMetricID: optional(in.UnitCostMetricID), UnitCostLabelFilter: labels, UnitCostScale: in.UnitCostScale,
-		MessageDay: optional(in.MessageDay), AppKey: optional(in.AppKey),
+		MessageDay: optional(in.MessageDay), AppKey: optional(in.AppKey), Amount: optional(in.Amount),
 	})
 }
 

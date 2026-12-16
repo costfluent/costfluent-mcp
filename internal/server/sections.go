@@ -130,7 +130,7 @@ const sampleDataOnly = "Every connection of this workspace is the sample connect
 
 // costMeasures and costAmounts are what query_costs takes as measure and amount.
 var (
-	costMeasures = []string{"cost", "usage", "count"}
+	costMeasures = []string{"cost", "usage", "count", "normalizedUsage"}
 	costAmounts  = []string{"effective", "billed", "list", "contracted"}
 )
 

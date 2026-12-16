@@ -23,6 +23,11 @@ const (
 	smokeBaseURL    = "https://api.costfluent.dev"
 	// smokeDocsEnv set to skip leaves the docs commands out, as stack CI does.
 	smokeDocsEnv = "COSTFLUENT_MCP_SMOKE_DOCS"
+	// smokeCommandTimeout bounds one command, so a hung one fails under its own name. Only a command
+	// is bounded: the smoke runs every read command as its own race-built process, about five
+	// seconds each on a loaded gate machine, so a budget for the whole run shrinks with every command
+	// the catalog gains until it kills a healthy run part way; go test's -timeout bounds the run.
+	smokeCommandTimeout = 3 * time.Minute
 )
 
 // TestCLISmokeAgainstADeployedAPI runs the CLI smoke against a deployed Public API.
@@ -66,11 +71,11 @@ func TestCLISmokeAgainstTheFakeAPI(t *testing.T) {
 func smokeCLI(t *testing.T, token, baseURL string, docs bool) {
 	t.Helper()
 	env := append(withoutCostfluent(os.Environ()), mainEnv+"=1", "COSTFLUENT_API_TOKEN="+token, "COSTFLUENT_BASE_URL="+baseURL)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
 
 	cliRun := func(args ...string) string {
 		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), smokeCommandTimeout)
+		defer cancel()
 		cmd := exec.CommandContext(ctx, os.Args[0], args...)
 		cmd.Env = env
 		var stdout, stderr bytes.Buffer

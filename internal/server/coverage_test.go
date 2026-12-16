@@ -47,11 +47,14 @@ var readsWithoutATool = map[string]string{
 
 	"/v1/apps/{appId}": "its list carries the object, without its config",
 
-	"/v1/users":                     "members are not an assistant's to read",
-	"/v1/users/{userId}":            "members are not an assistant's to read",
-	"/v1/teams/{teamId}":            "members are not an assistant's to read",
-	"/v1/teams/{teamId}/workspaces": "members are not an assistant's to read",
-	"/v1/audit-logs":                "the audit log is not an assistant's to read",
+	"/v1/users":                              "members are not an assistant's to read",
+	"/v1/users/{userId}":                     "members are not an assistant's to read",
+	"/v1/teams/{teamId}":                     "members are not an assistant's to read",
+	"/v1/teams/{teamId}/workspaces":          "members are not an assistant's to read",
+	"/v1/dashboards/{dashboardId}/access":    "an access list names members, which are not an assistant's to read",
+	"/v1/cost-reports/{costReportId}/access": "an access list names members, which are not an assistant's to read",
+	"/v1/cost-alerts/{alertId}/access":       "an access list names members, which are not an assistant's to read",
+	"/v1/audit-logs":                         "the audit log is not an assistant's to read",
 }
 
 // startupReads are what a session reads before any tool call, which no tool reaches on its own.

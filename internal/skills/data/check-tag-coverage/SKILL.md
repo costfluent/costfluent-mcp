@@ -1,6 +1,6 @@
 ---
 name: check-tag-coverage
-description: Check how much cloud spend carries tags with Costfluent's read-only tools. Reads tagged against untagged cost for a period, which accounts and services hold the untagged spend, and which values a tag key takes, and names where to tag first. Use when someone asks about tag coverage, untagged spend, allocation gaps or which accounts to tag first.
+description: Check how much cloud spend carries tags with Costfluent's read-only tools. Reads tagged against untagged cost for a period, which accounts and services hold the untagged spend, which tag keys the costs carry and which values one takes, how much cost the allocation rules claim, and names where to tag first. Use when someone asks about tag coverage, untagged spend, allocation gaps or which accounts to tag first.
 license: Apache-2.0
 ---
 
@@ -11,7 +11,9 @@ team's tag is missing. It reads Costfluent and changes nothing, in Costfluent or
 
 ## Before you start
 
-- `query_costs` needs **View costs**. When it is missing, say the token lacks that capability.
+- `query_costs` needs **View costs**, `list_tag_keys` **View organization** (an organization
+  token's read) and `get_allocation_coverage` **View cost allocation**. When one is missing, leave
+  its part out and say which capability the token lacks.
 - Without the MCP server, run the same tool as a command: `costfluent query-costs --date-interval lastMonth --granularity month --group-by Tagged`.
 
 ## Steps
@@ -24,7 +26,12 @@ team's tag is missing. It reads Costfluent and changes nothing, in Costfluent or
    untagged cost.
 3. **One tag key.** When the user names a key such as `team`, call `query_costs` with `group_by`
    `Tag:team`; the row without a value is the spend that key misses, even where other tags exist.
-4. **Over time.** For a trend, repeat step 1 with `granularity` month over `last6Months`.
+   When they name none, or a key you cannot find, `list_tag_keys` lists the keys the costs carry:
+   offer the likely ones (team, owner, environment) by their exact spelling.
+4. **What allocation claims.** Call `get_allocation_coverage` with the same `start_date` and
+   `end_date`: the direct, shared and unallocated cost per currency. Untagged cost an allocation
+   rule claims is allocated all the same; name the unallocated cost beside the untagged cost.
+5. **Over time.** For a trend, repeat step 1 with `granularity` month over `last6Months`.
 
 ## Read the answer
 

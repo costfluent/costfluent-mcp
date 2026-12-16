@@ -99,11 +99,11 @@ func annotationContext(pairs []string) ([]costfluent.AnnotationContextEntry, err
 // field left out is the API's default on a create or a preview and the report's own on an update.
 type ReportDefinition struct {
 	ChartType string `json:"chart_type,omitempty" jsonschema:"line, bar, stackedBar, area, pie or table; stackedBar when new"`
-	DateBin   string `json:"date_bin,omitempty" jsonschema:"day, week, month, quarter, or cumulative for a daily running total"`
+	DateBin   string `json:"date_bin,omitempty" jsonschema:"hour (UTC), day, week, month, quarter, or cumulative for a daily running total"`
 	DateRange
 	FilterArg
 	GroupingArgs
-	Measure             string `json:"measure,omitempty" jsonschema:"cost, usage (consumed quantity) or count (resources, or count_of)"`
+	Measure             string `json:"measure,omitempty" jsonschema:"cost, usage (consumed quantity), normalizedUsage (EC2 and RDS hours by size) or count (resources, or count_of)"`
 	CountOf             string `json:"count_of,omitempty" jsonschema:"for measure count, what to count instead of resources, written as group_by: SubAccount, Tag:<key>"`
 	Amortize            *bool  `json:"amortize,omitempty" jsonschema:"true for effective cost, false for billed"`
 	Amount              string `json:"amount,omitempty" jsonschema:"billed, effective, list or contracted cost, over amortize"`
@@ -250,6 +250,7 @@ type CreateBudgetInput struct {
 	UsageUnit       string   `json:"usage_unit,omitempty" jsonschema:"the one usage unit a usage budget counts, such as Tokens"`
 	CostReportID    string   `json:"cost_report_id,omitempty" jsonschema:"the saved report whose costs the budget measures, as list_cost_reports names it; the whole workspace when neither it nor segment_id is given"`
 	SegmentID       string   `json:"segment_id,omitempty" jsonschema:"the allocation segment whose costs the budget measures"`
+	CostAmount      string   `json:"cost_amount,omitempty" jsonschema:"the cost a workspace or segment budget counts: billed, effective (default), list or contracted"`
 	AlertThresholds []string `json:"alert_thresholds,omitempty" jsonschema:"the thresholds that notify, each a whole percent of the period's amount from 1 to 200, held against the spend so far, or followed by :forecast to be held against the forecast for the period's end, which a usage budget refuses, such as 80 or 100:forecast"`
 	AppIDs          []string `json:"app_ids,omitempty" jsonschema:"the notification channels every threshold notifies"`
 }
@@ -267,7 +268,7 @@ func (h *handlers) createBudget(ctx context.Context, in CreateBudgetInput) (*cos
 		WorkspaceID: ws, Name: in.Name, Currency: in.Currency, Amount: optionalDecimal(in.Amount),
 		StartDate: optional(in.StartDate), IntervalCount: in.IntervalCount, IntervalUnit: in.IntervalUnit,
 		Measure: in.Measure, UsageUnit: optional(in.UsageUnit), CostReportID: optional(in.CostReportID),
-		SegmentID: optional(in.SegmentID), Alerts: alerts, AppIDs: in.AppIDs,
+		SegmentID: optional(in.SegmentID), CostAmount: optional(in.CostAmount), Alerts: alerts, AppIDs: in.AppIDs,
 	})
 }
 
@@ -299,6 +300,7 @@ type UpdateBudgetInput struct {
 	Amount             string   `json:"amount,omitempty" jsonschema:"every period's new amount, a decimal"`
 	CostReportID       string   `json:"cost_report_id,omitempty" jsonschema:"move the budget onto this saved report's costs"`
 	SegmentID          string   `json:"segment_id,omitempty" jsonschema:"move the budget onto this allocation segment's costs"`
+	CostAmount         string   `json:"cost_amount,omitempty" jsonschema:"count billed, effective (default), list or contracted cost; a report or usage budget refuses it"`
 	AddAlertThresholds []string `json:"add_alert_thresholds,omitempty" jsonschema:"thresholds to add beside the budget's own, which all stay, each a whole percent of the period's amount from 1 to 200, held against the spend so far, or followed by :forecast to be held against the forecast for the period's end, which a usage budget refuses, such as 80 or 100:forecast"`
 }
 
@@ -309,7 +311,7 @@ func (h *handlers) updateBudget(ctx context.Context, in UpdateBudgetInput) (*cos
 	}
 	input := &costfluent.UpdateBudgetInput{
 		Name: optional(in.Name), Amount: optionalDecimal(in.Amount),
-		CostReportID: optional(in.CostReportID), SegmentID: optional(in.SegmentID),
+		CostReportID: optional(in.CostReportID), SegmentID: optional(in.SegmentID), CostAmount: optional(in.CostAmount),
 	}
 	if reflect.ValueOf(*input).IsZero() && len(add) == 0 {
 		return nil, errNothingToChange
@@ -382,7 +384,7 @@ func alertGrouping(groupBy []string) (*costfluent.Grouping, error) {
 // UnitCostArgs are what a unitCostAbove alert divides its cost by, as a report's unit cost takes them.
 type UnitCostArgs struct {
 	UnitCostMetricID string   `json:"unit_cost_metric_id,omitempty" jsonschema:"unitCostAbove's business metric (bmt_...)"`
-	UnitCostLabels   []string `json:"unit_cost_labels,omitempty" jsonschema:"pairs its metric values match, such as region=eu"`
+	UnitCostLabels   []string `json:"unit_cost_labels,omitempty" jsonschema:"label pairs, such as region=eu"`
 	UnitCostScale    *int     `json:"unit_cost_scale,omitempty" jsonschema:"units per figure: 1, 100, 1000, 1000000 or 1000000000"`
 }
 
@@ -415,18 +417,36 @@ func (u UnitCostArgs) labelFilter() ([]costfluent.UnitCostLabelCondition, error)
 type CreateCostAlertInput struct {
 	WorkspaceArg
 	Name             string   `json:"name" jsonschema:"the alert's name"`
-	ThresholdType    string   `json:"threshold_type" jsonschema:"absolute (an amount), percentageIncrease (over comparison_period), budgetPercentage (month to date), tagCoverageBelow (tagged share), unitCostAbove (7-day cost per unit), condition or anomaly"`
-	ThresholdValue   string   `json:"threshold_value" jsonschema:"a decimal: an amount or a percent; 0 or more for anomaly"`
+	ThresholdType    string   `json:"threshold_type" jsonschema:"absolute, percentageIncrease (over comparison_period), budgetPercentage (month to date), tagCoverageBelow, unitCostAbove (7-day cost per unit), condition or anomaly"`
+	ThresholdValue   string   `json:"threshold_value" jsonschema:"a decimal amount or percent; 0 or more for anomaly"`
 	ComparisonPeriod string   `json:"comparison_period,omitempty" jsonschema:"previousDay, previousWeek, previousMonth, sameDayLastMonth or previousQuarter"`
-	MinimumAmount    string   `json:"minimum_amount,omitempty" jsonschema:"the smallest increase a percent change must reach, a decimal"`
-	ProviderIDs      []string `json:"provider_ids,omitempty" jsonschema:"the connections (prv_...) watched; every one when omitted"`
+	MinimumAmount    string   `json:"minimum_amount,omitempty" jsonschema:"smallest increase a percent change must reach, a decimal"`
+	ProviderIDs      []string `json:"provider_ids,omitempty" jsonschema:"connections (prv_...) watched; all when omitted"`
 	FilterArg
 	AppIDs                     []string `json:"app_ids,omitempty" jsonschema:"the channels it notifies"`
 	EvaluationFrequencyMinutes *int     `json:"evaluation_frequency_minutes,omitempty" jsonschema:"minutes between evaluations; 60 when omitted"`
 	CostAlertConditionArgs
 	GroupingArgs
 	Severity string `json:"severity,omitempty" jsonschema:"info, warning or critical"`
+	Amount   string `json:"amount,omitempty" jsonschema:"billed, effective, list or contracted"`
 	UnitCostArgs
+	Blocks []AlertBlockArg `json:"blocks,omitempty" jsonschema:"up to 3 message breakdowns"`
+}
+
+// AlertBlockArg is one breakdown of an alert's message. A changes block's direction, layout and
+// thresholds take the API's defaults, which keeps the two alert tools within their size budget.
+type AlertBlockArg struct {
+	Kind    string   `json:"kind" jsonschema:"topGroups or changes"`
+	GroupBy []string `json:"group_by" jsonschema:"1 to 3 groupings"`
+	Limit   *int     `json:"limit,omitempty" jsonschema:"5 to 20 rows"`
+}
+
+func alertBlocks(args []AlertBlockArg) []costfluent.CostReportSubscriptionBlock {
+	blocks := make([]SubscriptionBlockArg, 0, len(args))
+	for _, b := range args {
+		blocks = append(blocks, SubscriptionBlockArg{Kind: b.Kind, GroupBy: b.GroupBy, Limit: b.Limit})
+	}
+	return subscriptionBlocks(blocks)
 }
 
 func (h *handlers) createCostAlert(ctx context.Context, in CreateCostAlertInput) (*costfluent.CostAlert, error) {
@@ -447,8 +467,9 @@ func (h *handlers) createCostAlert(ctx context.Context, in CreateCostAlertInput)
 		ComparisonPeriod: optional(in.ComparisonPeriod), MinimumAmount: optionalDecimal(in.MinimumAmount),
 		ProviderIDs: in.ProviderIDs, Filter: optional(in.Filter), AppIDs: in.AppIDs,
 		EvaluationFrequencyMinutes: in.EvaluationFrequencyMinutes,
-		Condition:                  in.condition(), GroupBy: grouping, Severity: optional(in.Severity),
+		Condition:                  in.condition(), GroupBy: grouping, Severity: optional(in.Severity), Amount: optional(in.Amount),
 		UnitCostMetricID: optional(in.UnitCostMetricID), UnitCostLabelFilter: labels, UnitCostScale: in.UnitCostScale,
+		Blocks: alertBlocks(in.Blocks),
 	})
 }
 
@@ -458,11 +479,11 @@ type UpdateCostAlertInput struct {
 	CostAlertID string `json:"cost_alert_id" jsonschema:"the cost alert to change"`
 	WorkspaceArg
 	Name             string   `json:"name,omitempty" jsonschema:"the alert's new name"`
-	ThresholdType    string   `json:"threshold_type,omitempty" jsonschema:"absolute (an amount), percentageIncrease (over comparison_period), budgetPercentage (month to date), tagCoverageBelow (tagged share), unitCostAbove (7-day cost per unit), condition or anomaly"`
-	ThresholdValue   string   `json:"threshold_value,omitempty" jsonschema:"a decimal: an amount or a percent; 0 or more for anomaly"`
+	ThresholdType    string   `json:"threshold_type,omitempty" jsonschema:"absolute, percentageIncrease (over comparison_period), budgetPercentage (month to date), tagCoverageBelow, unitCostAbove (7-day cost per unit), condition or anomaly"`
+	ThresholdValue   string   `json:"threshold_value,omitempty" jsonschema:"a decimal amount or percent; 0 or more for anomaly"`
 	ComparisonPeriod string   `json:"comparison_period,omitempty" jsonschema:"previousDay, previousWeek, previousMonth, sameDayLastMonth or previousQuarter"`
-	MinimumAmount    string   `json:"minimum_amount,omitempty" jsonschema:"the smallest increase a percent change must reach, a decimal; 0 removes it"`
-	ProviderIDs      []string `json:"provider_ids,omitempty" jsonschema:"the connections (prv_...) to watch instead, at least one"`
+	MinimumAmount    string   `json:"minimum_amount,omitempty" jsonschema:"smallest increase a percent change must reach, a decimal; 0 removes it"`
+	ProviderIDs      []string `json:"provider_ids,omitempty" jsonschema:"connections (prv_...) to watch instead, at least one"`
 	FilterArg
 	AddAppIDs                  []string `json:"add_app_ids,omitempty" jsonschema:"channels added beside its own"`
 	EvaluationFrequencyMinutes *int     `json:"evaluation_frequency_minutes,omitempty" jsonschema:"minutes between evaluations"`
@@ -470,7 +491,10 @@ type UpdateCostAlertInput struct {
 	GroupingArgs
 	ClearGroupBy bool   `json:"clear_group_by,omitempty" jsonschema:"removes the grouping"`
 	Severity     string `json:"severity,omitempty" jsonschema:"info, warning or critical"`
+	Amount       string `json:"amount,omitempty" jsonschema:"billed, effective, list or contracted"`
 	UnitCostArgs
+	Blocks      []AlertBlockArg `json:"blocks,omitempty" jsonschema:"message breakdowns replacing its own"`
+	ClearBlocks bool            `json:"clear_blocks,omitempty" jsonschema:"removes them"`
 }
 
 func (h *handlers) updateCostAlert(ctx context.Context, in UpdateCostAlertInput) (*costfluent.CostAlert, error) {
@@ -480,6 +504,9 @@ func (h *handlers) updateCostAlert(ctx context.Context, in UpdateCostAlertInput)
 	}
 	if in.ProviderIDs != nil && len(in.ProviderIDs) == 0 {
 		return nil, errEmptyProviders
+	}
+	if in.ClearBlocks && len(in.Blocks) > 0 {
+		return nil, errBlocksAndClear
 	}
 	grouping, err := alertGrouping(in.GroupBy)
 	if err != nil {
@@ -494,11 +521,16 @@ func (h *handlers) updateCostAlert(ctx context.Context, in UpdateCostAlertInput)
 		ComparisonPeriod: optional(in.ComparisonPeriod), MinimumAmount: optionalDecimal(in.MinimumAmount),
 		Filter: optional(in.Filter), EvaluationFrequencyMinutes: in.EvaluationFrequencyMinutes,
 		Condition: in.condition(), GroupBy: grouping, ClearGroupBy: in.ClearGroupBy,
-		Severity:         optional(in.Severity),
+		Severity: optional(in.Severity), Amount: optional(in.Amount),
 		UnitCostMetricID: optional(in.UnitCostMetricID), UnitCostLabelFilter: labels, UnitCostScale: in.UnitCostScale,
 	}
 	if in.ProviderIDs != nil {
 		input.ProviderIDs = &in.ProviderIDs
+	}
+	// Blocks left out stay as stored; an empty list, which clear_blocks sends, removes them.
+	if len(in.Blocks) > 0 || in.ClearBlocks {
+		blocks := alertBlocks(in.Blocks)
+		input.Blocks = &blocks
 	}
 	if reflect.ValueOf(*input).IsZero() && len(in.AddAppIDs) == 0 {
 		return nil, errNothingToChange
@@ -601,11 +633,37 @@ func (h *handlers) markCostAlertEventExpected(ctx context.Context, in MarkCostAl
 	return h.client.MarkCostAlertEventExpected(ctx, ws, in.CostAlertID, in.EventID, in.Note)
 }
 
+// DashboardContextArg is what a dashboard lends its report widgets. Naming any of it replaces all
+// three, so a member left out is cleared; clear_context clears them on purpose.
+type DashboardContextArg struct {
+	ComparisonMode string   `json:"comparison_mode,omitempty" jsonschema:"what report widgets without their own compare with: previousPeriod or samePeriodLastYear"`
+	ContextGroupBy []string `json:"context_group_by,omitempty" jsonschema:"what widgets with use_dashboard_grouping group by, up to four slots such as ServiceName or Tag:<key>"`
+	Amount         string   `json:"amount,omitempty" jsonschema:"the cost report widgets read: billed, effective, list or contracted"`
+}
+
+// dashboardContext is the context the arguments name, an empty one when clear is set, or nil to
+// leave it as it is.
+func (a DashboardContextArg) dashboardContext(clear bool) *costfluent.DashboardContext {
+	if clear {
+		return &costfluent.DashboardContext{}
+	}
+	if a.ComparisonMode == "" && len(a.ContextGroupBy) == 0 && a.Amount == "" {
+		return nil
+	}
+	return &costfluent.DashboardContext{
+		ComparisonMode: optional(a.ComparisonMode), GroupBy: groupings(a.ContextGroupBy), Amount: optional(a.Amount),
+	}
+}
+
 type CreateDashboardInput struct {
 	WorkspaceArg
 	Title string `json:"title" jsonschema:"the dashboard's title"`
 	DateRange
-	DateBin string `json:"date_bin,omitempty" jsonschema:"day, week, month, quarter or cumulative"`
+	DateBin     string   `json:"date_bin,omitempty" jsonschema:"hour, day, week, month, quarter or cumulative"`
+	Description string   `json:"description,omitempty" jsonschema:"what it is for, in plain text"`
+	Tags        []string `json:"tags,omitempty" jsonschema:"labels to find it by"`
+	OwnerID     string   `json:"owner_id,omitempty" jsonschema:"the member answerable for it, as list_users names them"`
+	DashboardContextArg
 }
 
 func (h *handlers) createDashboard(ctx context.Context, in CreateDashboardInput) (*costfluent.Dashboard, error) {
@@ -616,7 +674,57 @@ func (h *handlers) createDashboard(ctx context.Context, in CreateDashboardInput)
 	return h.client.CreateDashboard(ctx, &costfluent.CreateDashboardInput{
 		WorkspaceID: ws, Title: in.Title, DateInterval: optional(in.DateInterval), DateBin: optional(in.DateBin),
 		StartDate: optional(in.StartDate), EndDate: optional(in.EndDate),
+		Description: optional(in.Description), Tags: in.Tags, OwnerID: optional(in.OwnerID),
+		Context: in.dashboardContext(false),
 	})
+}
+
+// WidgetOptionsArg is a report widget's own settings; each one given replaces the widget's.
+type WidgetOptionsArg struct {
+	Palette              string `json:"palette,omitempty" jsonschema:"default, vivid, muted or monochrome"`
+	RangeInterval        string `json:"range_interval,omitempty" jsonschema:"the widget's own window, such as last12Months; custom takes range_start_date and range_end_date"`
+	RangeStartDate       string `json:"range_start_date,omitempty" jsonschema:"YYYY-MM-DD"`
+	RangeEndDate         string `json:"range_end_date,omitempty" jsonschema:"YYYY-MM-DD"`
+	RangeBin             string `json:"range_bin,omitempty" jsonschema:"hour, day, week, month, quarter or cumulative"`
+	RangeComparison      string `json:"range_comparison,omitempty" jsonschema:"previousPeriod or samePeriodLastYear"`
+	UseDashboardGrouping *bool  `json:"use_dashboard_grouping,omitempty" jsonschema:"group by the dashboard's context_group_by in place of the report's grouping"`
+	// A table widget's layout; any member given replaces the widget's whole table, so give every
+	// one to keep.
+	TableView              string `json:"table_view,omitempty" jsonschema:"table view: group, period or rows"`
+	TableSort              string `json:"table_sort,omitempty" jsonschema:"group view sort: cost, change, changePercent or name"`
+	TableDirection         string `json:"table_direction,omitempty" jsonschema:"ascending or descending"`
+	TableHideEmptyRows     *bool  `json:"table_hide_empty_rows,omitempty" jsonschema:"group view: drop groups without cost"`
+	TableTop               *int   `json:"table_top,omitempty" jsonschema:"group view: groups shown, 1 to 100, the rest as Other"`
+	TableDecimals          *int   `json:"table_decimals,omitempty" jsonschema:"decimals, 0 to 4"`
+	TableShowPreviousCost  *bool  `json:"table_show_previous_cost,omitempty" jsonschema:"group view: previous cost column"`
+	TableShowChange        *bool  `json:"table_show_change,omitempty" jsonschema:"group view: change column"`
+	TableShowChangePercent *bool  `json:"table_show_change_percent,omitempty" jsonschema:"group view: change % column"`
+}
+
+// widgetOptions are the options the arguments set, or nil when they set none. A range given in any
+// member replaces the widget's whole range.
+func (a WidgetOptionsArg) widgetOptions() *costfluent.WidgetOptions {
+	var options costfluent.WidgetOptions
+	options.Palette = optional(a.Palette)
+	options.UseDashboardGrouping = a.UseDashboardGrouping
+	if a.RangeInterval != "" || a.RangeStartDate != "" || a.RangeEndDate != "" || a.RangeBin != "" || a.RangeComparison != "" {
+		options.Range = &costfluent.WidgetRange{
+			DateInterval: optional(a.RangeInterval), StartDate: optional(a.RangeStartDate), EndDate: optional(a.RangeEndDate),
+			DateBin: optional(a.RangeBin), ComparisonMode: optional(a.RangeComparison),
+		}
+	}
+	table := costfluent.WidgetTableOptions{
+		View: optional(a.TableView), Sort: optional(a.TableSort), Direction: optional(a.TableDirection),
+		HideEmptyRows: a.TableHideEmptyRows, Top: a.TableTop, Decimals: a.TableDecimals, ShowPreviousCost: a.TableShowPreviousCost,
+		ShowChange: a.TableShowChange, ShowChangePercent: a.TableShowChangePercent,
+	}
+	if !reflect.ValueOf(table).IsZero() {
+		options.Table = &table
+	}
+	if reflect.ValueOf(options).IsZero() {
+		return nil
+	}
+	return &options
 }
 
 // A widget placed without a position goes below the others at the size the console gives a new
@@ -632,14 +740,16 @@ type AddDashboardWidgetInput struct {
 	DashboardID string `json:"dashboard_id" jsonschema:"the dashboard to add the widget to"`
 	WorkspaceArg
 	Title        string `json:"title" jsonschema:"the widget's title"`
-	Type         string `json:"type,omitempty" jsonschema:"costReport (the default) for a saved report, or text"`
+	Type         string `json:"type,omitempty" jsonschema:"costReport (the default) for a saved report, budget for a budget's standing, or text"`
 	CostReportID string `json:"cost_report_id,omitempty" jsonschema:"the saved report a costReport widget draws, as list_cost_reports names it"`
+	BudgetID     string `json:"budget_id,omitempty" jsonschema:"the budget a budget widget shows, as list_budgets names it"`
 	Display      string `json:"display,omitempty" jsonschema:"how a costReport widget draws its report: chart, table or kpi"`
 	Content      string `json:"content,omitempty" jsonschema:"a text widget's words, at most 10,000 characters"`
 	Column       *int   `json:"column,omitempty" jsonschema:"the widget's first column, from 0 of the dashboard's 12"`
 	Row          *int   `json:"row,omitempty" jsonschema:"the widget's first row, from 0"`
 	Width        *int   `json:"width,omitempty" jsonschema:"the widget's width in columns, 1 to 12"`
 	Height       *int   `json:"height,omitempty" jsonschema:"the widget's height in rows"`
+	WidgetOptionsArg
 }
 
 func (h *handlers) addDashboardWidget(ctx context.Context, in AddDashboardWidgetInput) (*costfluent.Widget, error) {
@@ -665,8 +775,8 @@ func (h *handlers) addDashboardWidget(ctx context.Context, in AddDashboardWidget
 		position = costfluent.WidgetPosition{X: 0, Y: below, W: newWidgetWidth, H: newWidgetHeight}
 	}
 	return h.client.CreateDashboardWidget(ctx, ws, in.DashboardID, &costfluent.CreateDashboardWidgetInput{
-		Type: in.Type, CostReportID: optional(in.CostReportID), Display: optional(in.Display),
-		Content: optional(in.Content), Title: in.Title, Position: position,
+		Type: in.Type, CostReportID: optional(in.CostReportID), BudgetID: optional(in.BudgetID), Display: optional(in.Display),
+		Content: optional(in.Content), Title: in.Title, Position: position, Options: in.widgetOptions(),
 	})
 }
 
@@ -1163,7 +1273,11 @@ type UpdateDashboardInput struct {
 	Title       string `json:"title,omitempty" jsonschema:"its new title"`
 	Description string `json:"description,omitempty" jsonschema:"what it is for"`
 	DateRange
-	DateBin string `json:"date_bin,omitempty" jsonschema:"day, week, month, quarter or cumulative"`
+	DateBin string   `json:"date_bin,omitempty" jsonschema:"hour, day, week, month, quarter or cumulative"`
+	Tags    []string `json:"tags,omitempty" jsonschema:"labels to find it by, replacing its own"`
+	OwnerID string   `json:"owner_id,omitempty" jsonschema:"the member answerable for it, as list_users names them"`
+	DashboardContextArg
+	ClearContext bool `json:"clear_context,omitempty" jsonschema:"clears comparison_mode, context_group_by and amount"`
 }
 
 func (h *handlers) updateDashboard(ctx context.Context, in UpdateDashboardInput) (*costfluent.Dashboard, error) {
@@ -1174,6 +1288,10 @@ func (h *handlers) updateDashboard(ctx context.Context, in UpdateDashboardInput)
 	input := &costfluent.UpdateDashboardInput{
 		Title: optional(in.Title), Description: optional(in.Description), DateInterval: optional(in.DateInterval),
 		StartDate: optional(in.StartDate), EndDate: optional(in.EndDate), DateBin: optional(in.DateBin),
+		OwnerID: optional(in.OwnerID), Context: in.dashboardContext(in.ClearContext),
+	}
+	if len(in.Tags) > 0 {
+		input.Tags = &in.Tags
 	}
 	if reflect.ValueOf(*input).IsZero() {
 		return nil, errNothingToChange
@@ -1192,6 +1310,7 @@ type UpdateDashboardWidgetInput struct {
 	Row     *int   `json:"row,omitempty" jsonschema:"its first row, from 0"`
 	Width   *int   `json:"width,omitempty" jsonschema:"its width in columns, 1 to 12"`
 	Height  *int   `json:"height,omitempty" jsonschema:"its height in rows"`
+	WidgetOptionsArg
 }
 
 func (h *handlers) updateDashboardWidget(ctx context.Context, in UpdateDashboardWidgetInput) (*costfluent.Widget, error) {
@@ -1199,7 +1318,9 @@ func (h *handlers) updateDashboardWidget(ctx context.Context, in UpdateDashboard
 	if err != nil {
 		return nil, err
 	}
-	input := &costfluent.UpdateDashboardWidgetInput{Title: optional(in.Title), Display: optional(in.Display), Content: optional(in.Content)}
+	input := &costfluent.UpdateDashboardWidgetInput{
+		Title: optional(in.Title), Display: optional(in.Display), Content: optional(in.Content), Options: in.widgetOptions(),
+	}
 	switch given := []*int{in.Column, in.Row, in.Width, in.Height}; {
 	case !slices.Contains(given, nil):
 		input.Position = &costfluent.WidgetPosition{X: *in.Column, Y: *in.Row, W: *in.Width, H: *in.Height}

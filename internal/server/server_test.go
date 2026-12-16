@@ -264,7 +264,7 @@ func TestTraceCostLineSendsTheTypedLine(t *testing.T) {
 	cs := session(t, srv.URL, tokenSecret)
 
 	res := call(t, cs, "trace_cost_line", map[string]any{"provider": "aws", "service_name": "Amazon EC2", "region": "eu-central-1",
-		"charge_date": "2026-12-01", "tags": []map[string]any{{"key": "env", "value": "Prod"}},
+		"charge_date": "2026-12-01", "usage_unit": "Hours", "tags": []map[string]any{{"key": "env", "value": "Prod"}},
 		"draft_virtual_tag_id": "vt_1", "candidate_filter": "costs.service = 'Amazon EC2'", "candidate_segment_id": "seg_2", "candidate_priority": 10})
 	if res.IsError {
 		t.Fatal(text(res))
@@ -278,7 +278,7 @@ func TestTraceCostLineSendsTheTypedLine(t *testing.T) {
 	tags, _ := row["tags"].([]any)
 	rule, _ := body["candidateRule"].(map[string]any)
 	if body["workspaceId"] != ownWS || body["draftVirtualTagId"] != "vt_1" || row["provider"] != "aws" || row["serviceName"] != "Amazon EC2" ||
-		row["region"] != "eu-central-1" || row["chargeDate"] != "2026-12-01" || len(tags) != 1 ||
+		row["region"] != "eu-central-1" || row["chargeDate"] != "2026-12-01" || row["usageUnit"] != "Hours" || len(tags) != 1 ||
 		rule["segmentId"] != "seg_2" || rule["priority"] != float64(10) {
 		t.Errorf("sent %v", body)
 	}
@@ -1171,6 +1171,24 @@ func TestListBudgetsNamesUnconvertedSpendAndHistoryFloor(t *testing.T) {
 	}
 }
 
+// A workspace or segment budget counts the cost amount its owner chose, so its spend is that cost:
+// the assistant must see which before comparing it with a report on another amount.
+func TestListBudgetsNamesTheCostAmountItCounts(t *testing.T) {
+	_, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+	cs := session(t, srv.URL, tokenSecret)
+
+	res := call(t, cs, "list_budgets", nil)
+	if res.IsError {
+		t.Fatalf("list_budgets failed: %s", text(res))
+	}
+	structured, _ := json.Marshal(res.StructuredContent)
+	for _, out := range []string{text(res), string(structured)} {
+		if !strings.Contains(out, `"costAmount":"contracted"`) {
+			t.Errorf("output lacks the budget's cost amount: %s", out)
+		}
+	}
+}
+
 // An unmeasured budget's figures arrive as null. The assistant must not read them as a measured
 // 0 percent or an empty amount, which say the budget is on track.
 func TestListBudgetsLeavesUnmeasuredFiguresUnset(t *testing.T) {
@@ -1536,6 +1554,33 @@ func TestAListToolGivenAnIDReadsThatOneRow(t *testing.T) {
 			}
 			sent(t, api.lastQuery(c.list+"/"+c.other), map[string]string{"workspaceId": otherWS})
 		})
+	}
+}
+
+// A lookup table's patterns decide the owner of every key no entry names, the first match first, so
+// both the list and the one table carry them in the order the API tries them.
+func TestListAllocationLookupsReturnsThePatternsInOrder(t *testing.T) {
+	_, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+	cs := session(t, srv.URL, tokenSecret)
+
+	for name, args := range map[string]map[string]any{"the list": {}, "one table": {"lookup_id": "alk_1"}} {
+		var out struct {
+			Items []struct {
+				Patterns []struct {
+					Pattern    string   `json:"pattern"`
+					Values     []string `json:"values"`
+					ValidUntil string   `json:"validUntil"`
+				} `json:"patterns"`
+			} `json:"items"`
+		}
+		decode(t, call(t, cs, "list_allocation_lookups", args), &out)
+		if len(out.Items) != 1 || len(out.Items[0].Patterns) != 2 {
+			t.Fatalf("%s: %+v, want one table with two patterns", name, out)
+		}
+		first, second := out.Items[0].Patterns[0], out.Items[0].Patterns[1]
+		if first.Pattern != "^prod-data-" || first.ValidUntil != "2026-10-01" || second.Pattern != "^prod-" || second.Values[0] != "platform" {
+			t.Errorf("%s: patterns %+v, %+v, want ^prod-data- until 2026-10-01, then ^prod-", name, first, second)
+		}
 	}
 }
 

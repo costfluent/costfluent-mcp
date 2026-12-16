@@ -28,9 +28,10 @@ The server is connected when you are offered its tools, such as `list_workspaces
 name how the assistant you are connects to the hosted server at https://mcp.costfluent.com, which
 needs nothing installed, with its guide, then wait for the person to restart you and check again:
 
-- Claude on the web, desktop or mobile: "Settings", "Connectors", "Add custom connector", with that
-  URL; in a Claude organization, an owner adds it.
-- ChatGPT: a connector in developer mode with that URL.
+- Claude on the web, desktop or mobile: "Customize", "Connectors", "Add", "Add custom connector",
+  with that URL; in a Claude organization, an owner adds it under "Organization settings",
+  "Connectors".
+- ChatGPT on the web: "Plugins", "+", "Add custom MCP server", with that URL and "OAuth".
 - Claude Code: `/plugin marketplace add costfluent/agent-skills`, then
   `/plugin install costfluent@costfluent`, which also installs the skills, or
   `claude mcp add --transport http costfluent https://mcp.costfluent.com`
@@ -54,16 +55,29 @@ Then they restart the agent; wait for them.
 
 ## 3. Orient
 
-Call `list_workspaces`, then `query_costs` for the month so far grouped by `Provider`, in the
-workspace the person chooses. Say which providers have cost there. A cost in another currency than
-the workspace's is reported in its own currency, never added to the total. With no cost at all,
-say none has arrived yet and go to step 5.
+Call `list_workspaces`, then, in the workspace the person chooses, `get_workspace_context` before
+any other read, and follow its call_next. Name the connections it lists, each with its status and
+last sync. When its sample_data says every connection is sample data, say the figures are sample
+data, not the person's spend, before showing any. Then call `query_costs` for the month so far
+grouped by `Provider` and say which providers have cost there. A cost in another currency than the
+workspace's is reported in its own currency, never added to the total. With no cost at all, say
+none has arrived yet and go to step 5.
 
 ## 4. Tour
 
-When cost exists: ask which tag key names the person's teams, then call `query_costs` for the same
-month with `group_by` `Tag:<key>`; then `list_savings_items` with `sort` `largestSaving`, keeping
-estimated and verified savings apart. Skip this step without cost.
+Show spend by team, then the savings queue. Skip this step without cost.
+
+- On sample data, say for each that it is sample data. Call `query_costs` for the same month with
+  `group_by` `Tag:team`; then, when the orientation lists a segment, `preview_allocation_rule` for
+  the same month with a `filter` such as `tags->>'team' = 'platform'` and that segment as
+  `segment_id`, showing what the rule would move and each segment's allocation before and after. A
+  preview saves nothing. Without a segment, say a preview needs one, which the person creates on the
+  **Segments** page.
+- With the person's own cost, ask which tag key names their teams, then call `query_costs` for the
+  same month with `group_by` `Tag:<key>`.
+
+Then call `list_savings_items` with `sort` `largestSaving`, keeping estimated and verified savings
+apart.
 
 ## 5. Terraform
 
@@ -75,10 +89,11 @@ only an Owner can create, and applies.
 
 ## 6. Confirm
 
-After the person applies, call `query_costs` grouped by `Provider` again. No rows for the new cloud
-means "not arrived yet": a first delivery can take a day or more, and a connection's cost shows only
-in the workspaces it is associated with, which the **Integrations** page sets. The tools do not
-list connections or their status.
+After the person applies, call `get_workspace_context` again and report the new connection's status
+and last sync from its answer. A connection it does not list is not yet associated with this
+workspace, which the **Integrations** page sets. Then call `query_costs` grouped by `Provider`
+again: no rows for the new cloud means "not arrived yet", since a first delivery can take a day or
+more.
 
 ## Docs
 

@@ -86,8 +86,17 @@ func TestInputDescriptionsListEveryValueTheContractTakes(t *testing.T) {
 		{QueryCostsInput{}, "Granularity", "DateBin", nil},
 		{QueryCostsInput{}, "Amount", "CostAmount", nil},
 		{ReportFields{}, "Amount", "CostAmount", nil},
-		{QueryCostsInput{}, "Measure", "CostMeasure",
-			map[string]string{"normalizedUsage": "the API refuses it until a release that reads it is on prod"}},
+		{DashboardContextArg{}, "Amount", "CostAmount", nil},
+		{DashboardContextArg{}, "ComparisonMode", "ComparisonMode", nil},
+		{WidgetOptionsArg{}, "Palette", "ChartPalette", nil},
+		{WidgetOptionsArg{}, "RangeComparison", "ComparisonMode", nil},
+		{WidgetOptionsArg{}, "RangeBin", "DateBin", nil},
+		{WidgetOptionsArg{}, "TableView", "WidgetTableView", nil},
+		{WidgetOptionsArg{}, "TableSort", "WidgetTableSort", nil},
+		{WidgetOptionsArg{}, "TableDirection", "SortDirection", nil},
+		{AddDashboardWidgetInput{}, "Type", "WidgetType", nil},
+		{AddDashboardWidgetInput{}, "Display", "WidgetDisplay", nil},
+		{QueryCostsInput{}, "Measure", "CostMeasure", nil},
 	} {
 		schema, ok := contract.Components.Schemas[c.schema]
 		if !ok {
