@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/costfluent/costfluent-mcp/internal/costfluent"
 )
 
@@ -75,6 +77,33 @@ var variantCalls = []struct {
 	{"list_cost_report_subscription_runs", map[string]any{"subscription_id": "sub_1", "run_id": "run_1"}},
 }
 
+// everyCall is the arguments of each tool's calls in toolCases, writeCases and variantCalls, with the
+// workspace an organization token names.
+func everyCall(t *testing.T) map[string][]map[string]any {
+	t.Helper()
+	tools := map[string]*mcp.Tool{}
+	for _, tool := range servedTools(t, costfluent.Capabilities(), true) {
+		tools[tool.Name] = tool
+	}
+	calls := map[string][]map[string]any{}
+	add := func(name string, args map[string]any) {
+		if _, ok := properties(t, tools[name])["workspace_id"]; ok {
+			args = withWorkspace(args, ownWS)
+		}
+		calls[name] = append(calls[name], args)
+	}
+	for _, tc := range toolCases {
+		add(tc.name, tc.args)
+	}
+	for _, wc := range writeCases {
+		add(wc.name, wc.args)
+	}
+	for _, vc := range variantCalls {
+		add(vc.name, vc.args)
+	}
+	return calls
+}
+
 // TestEveryPublicReadHasAToolOrAReason calls every tool against the fake API with a token holding
 // every capability, and holds each GET of the contract to being reached by a tool or listed in
 // readsWithoutATool; a listed read a tool now reaches fails too, so the list stays true.
@@ -106,17 +135,13 @@ func TestEveryPublicReadHasAToolOrAReason(t *testing.T) {
 		return strings.Count(reads[i].template, "{") < strings.Count(reads[j].template, "{")
 	})
 
-	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: costfluent.Capabilities()}})
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {capabilities: costfluent.Capabilities()}})
 	api.setAgentWrites(true)
 	cs := session(t, srv.URL, tokenSecret)
-	for _, tc := range toolCases {
-		call(t, cs, tc.name, tc.args)
-	}
-	for _, wc := range writeCases {
-		call(t, cs, wc.name, wc.args)
-	}
-	for _, vc := range variantCalls {
-		call(t, cs, vc.name, vc.args)
+	for name, calls := range everyCall(t) {
+		for _, args := range calls {
+			call(t, cs, name, args)
+		}
 	}
 
 	reached := map[string]bool{}
@@ -159,5 +184,73 @@ func TestEveryPublicReadHasAToolOrAReason(t *testing.T) {
 	}
 	if len(stale) > 0 {
 		t.Errorf("readsWithoutATool lists GETs a tool reaches or the contract dropped:\n%s", strings.Join(stale, "\n"))
+	}
+}
+
+// The API refuses a workspace token every operation the contract scopes to the organization, so a
+// tool that calls one is served to organization tokens alone, and a tool that calls none is served
+// to both. It calls every tool with an organization token and reads the scope of each operation the
+// call reached, so a tool given such a call later fails here until it is marked.
+func TestOrganizationToolsAreTheContractsOrganizationOperations(t *testing.T) {
+	raw, err := os.ReadFile("../costfluent/testdata/public.v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]map[string]json.RawMessage `json:"paths"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	type operation struct {
+		method, template string
+		pattern          *regexp.Regexp
+		organization     bool
+	}
+	var operations []operation
+	for path, methods := range doc.Paths {
+		pattern := regexp.MustCompile("^" + regexp.MustCompile(`\\\{[^}]+\\\}`).ReplaceAllString(regexp.QuoteMeta(path), `[^/]+`) + "$")
+		for method, body := range methods {
+			var op struct {
+				Scope string `json:"x-costfluent-scope"`
+			}
+			// A path item also holds its parameters, an array, beside its methods.
+			if json.Unmarshal(body, &op) != nil {
+				continue
+			}
+			operations = append(operations, operation{strings.ToUpper(method), path, pattern, op.Scope == "organization"})
+		}
+	}
+	// A literal path outranks a template it also matches.
+	sort.Slice(operations, func(i, j int) bool {
+		return strings.Count(operations[i].template, "{") < strings.Count(operations[j].template, "{")
+	})
+
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {capabilities: costfluent.Capabilities()}})
+	api.setAgentWrites(true)
+	cs := session(t, srv.URL, tokenSecret)
+	calls := everyCall(t)
+	marked := 0
+	for _, e := range Catalog() {
+		before := len(api.received())
+		for _, args := range calls[e.Name] {
+			call(t, cs, e.Name, args)
+		}
+		var organization []string
+		for _, sent := range api.received()[before:] {
+			i := slices.IndexFunc(operations, func(o operation) bool { return o.method == sent.method && o.pattern.MatchString(sent.path) })
+			if i >= 0 && operations[i].organization {
+				organization = append(organization, sent.method+" "+operations[i].template)
+			}
+		}
+		if e.Organization != (len(organization) > 0) {
+			t.Errorf("%s is marked an organization token's tool: %t, yet it calls the organization operations %v", e.Name, e.Organization, organization)
+		}
+		if e.Organization {
+			marked++
+		}
+	}
+	if marked == 0 {
+		t.Error("no tool is an organization token's alone, yet list_teams calls GET /v1/teams")
 	}
 }

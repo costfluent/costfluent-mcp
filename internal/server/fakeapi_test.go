@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/costfluent/costfluent-mcp/internal/costfluent"
 )
@@ -177,6 +178,13 @@ func (api *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, me)
 		return
 	}
+	// The API refuses a search or an annotation text past 200 UTF-16 code units, whatever the list.
+	for _, param := range []string{"search", "text"} {
+		if len(utf16.Encode([]rune(r.URL.Query().Get(param)))) > maxAPISearch {
+			problem(w, http.StatusBadRequest, "validation_failed", "Validation Error", param+" is at most 200 characters.")
+			return
+		}
+	}
 	if api.override != nil && api.override(w, r) {
 		return
 	}
@@ -186,7 +194,7 @@ func (api *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"This organization does not let AI agents create and change objects")
 		return
 	}
-	if template, ids := templated(r.URL.Path); r.Method != http.MethodGet || len(ids) > 0 && template != "/v1/cost-reports/{id}/data" && template != "/v1/cost-reports/{id}/sql" && template != "/v1/budgets/{id}/grid" &&
+	if template, ids := templated(r.URL.Path); r.Method != http.MethodGet || len(ids) > 0 && template != "/v1/cost-reports/{id}/data" && template != "/v1/cost-reports/{id}/sql" && template != "/v1/budgets/{id}/grid" && template != "/v1/bigquery/jobs/{id}" &&
 		!strings.HasPrefix(template, "/v1/cost-reports/{id}/month-snapshots") && !strings.HasPrefix(template, "/v1/workspaces/{id}") {
 		api.serveObject(w, r, tok, template, ids, body)
 		return
@@ -255,6 +263,8 @@ func (api *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"/v1/commitments":           costfluent.CapabilityViewCosts,
 		"/v1/commitments/coverage":  costfluent.CapabilityViewCosts,
 		"/v1/kubernetes/efficiency": costfluent.CapabilityViewCosts,
+		"/v1/bigquery/jobs":         costfluent.CapabilityViewCosts,
+		"/v1/bigquery/jobs/job_1":   costfluent.CapabilityViewCosts,
 	}[key]
 	if need == "" {
 		// The Public API's answer to a path no operation serves; not_found would read as a missing object.
@@ -520,9 +530,28 @@ func (api *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"rows": []map[string]any{{"cluster": "cluster-" + ws, "cost": "300.00000000", "idleCost": "75.00000000",
 				"cpu":    map[string]any{"requested": 720, "used": 180, "peak": 400, "usedPercent": 25, "peakPercent": 55.6},
 				"memory": map[string]any{"requested": 2880, "used": 1440, "peak": 2000, "usedPercent": 50, "peakPercent": 69.4}}}})
+	case "/v1/bigquery/jobs":
+		reply(w, map[string]any{"currency": "USD", "rows": []map[string]any{fakeBigQueryJob(ws)}, "truncated": true,
+			"total":           map[string]any{"jobs": 900, "cost": "100.00000000", "jobsWithoutCost": 0},
+			"failedOrStopped": map[string]any{"jobs": 1, "cost": "10.00000000", "jobsWithoutCost": 0},
+			"unmatchedCost":   "7.00000000", "unconverted": []any{},
+			"projects": []map[string]any{{"project": "shop", "location": "EU", "outcome": "collected", "collectedAt": "2026-10-20T03:00:00Z"}}})
+	case "/v1/bigquery/jobs/job_1":
+		reply(w, map[string]any{"currency": "USD", "job": fakeBigQueryJob(ws), "live": map[string]any{
+			"outcome": "read", "statement": "SELECT total FROM shop.orders", "readsOtherTables": false,
+			"tables": []map[string]any{{"project": "shop", "dataset": "shop", "table": "orders"}},
+			"stages": []map[string]any{{"name": "S00: Input", "slotMs": 5, "recordsRead": 7, "recordsWritten": 1, "shuffleBytes": 0}}}})
 	default:
 		panic(fmt.Sprintf("unrouted %s", r.URL.Path))
 	}
+}
+
+// fakeBigQueryJob is the one job of ws, whose label names ws so an answer tells whose it is.
+func fakeBigQueryJob(ws string) map[string]any {
+	return map[string]any{"jobs": 1, "cost": "60.00000000", "jobsWithoutCost": 0, "slotHours": 3, "tebibytesBilled": 6,
+		"computeIntensity": 0.5, "durationMs": 4200,
+		"job": map[string]any{"project": "shop", "location": "EU", "jobId": "job_1", "createdAt": "2026-10-19T12:00:00Z",
+			"statementType": "SELECT", "onReservation": false, "cacheHit": false, "labels": map[string]any{"node_id": "orders in " + ws}}}
 }
 
 // enums are the values the API takes for each enum parameter of a route. It refuses any other with a
@@ -530,13 +559,14 @@ func (api *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 var enums = map[string]map[string][]string{
 	"/v1/savings-items": {
 		"tab":    {"toReview", "inProgress", "verified", "closed"},
-		"source": {"operator", "awsCostOptimizationHub", "azureAdvisor", "gcpRecommender", "curated", "billingAnalysis", "kubernetesAnalysis"},
+		"source": {"operator", "awsCostOptimizationHub", "azureAdvisor", "gcpRecommender", "curated", "billingAnalysis", "kubernetesAnalysis", "awsCostExplorer"},
 		"kind":   {"rightsizing", "idle", "generational", "storage", "commitmentPurchase", "extendedSupport", "pricingTier", "dataTransfer", "other"},
 		"sort":   {"newest", "largestSaving"},
 	},
 	"/v1/commitments":           {"status": {"active", "expiring", "expired", "unknown"}},
 	"/v1/commitments/coverage":  {"granularity": {"day", "week", "month", "quarter"}},
 	"/v1/kubernetes/efficiency": {"level": {"cluster", "namespace", "workload"}},
+	"/v1/bigquery/jobs":         {"sort": {"cost", "intensity"}},
 }
 
 // listing is a listing two pages long whose rows are all on page 1, so a list tool reads one page

@@ -170,6 +170,10 @@ var routes = map[string]route{
 		`{"currency":"USD","granularity":"month","data":[],"totals":[{"provider":"aws","coveragePercent":80}]}`, 0},
 	"/v1/kubernetes/efficiency": {costfluent.CapabilityViewCosts,
 		`{"currency":"USD","level":"cluster","truncated":false,"unconverted":[],"rows":[{"cluster":"prod","cost":"300.00000000","idleCost":"75.00000000"}]}`, 0},
+	"/v1/bigquery/jobs": {costfluent.CapabilityViewCosts,
+		`{"currency":"USD","rows":[{"jobs":1,"cost":"60.00000000","jobsWithoutCost":0,"slotHours":3,"tebibytesBilled":6,"computeIntensity":0.5,"durationMs":4200,"job":{"project":"shop","location":"EU","jobId":"job_1","createdAt":"2026-10-19T12:00:00Z","statementType":"SELECT","onReservation":false,"cacheHit":false,"labels":{"node_id":"orders"}}}],"truncated":false,"total":{"jobs":1,"cost":"60.00000000","jobsWithoutCost":0},"failedOrStopped":{"jobs":0,"jobsWithoutCost":0},"unmatchedCost":"0.00000000","unconverted":[],"projects":[{"project":"shop","location":"EU","outcome":"collected","collectedAt":"2026-10-20T03:00:00Z"}]}`, 0},
+	"/v1/bigquery/jobs/job_1": {costfluent.CapabilityViewCosts,
+		`{"currency":"USD","job":{"jobs":1,"cost":"60.00000000","jobsWithoutCost":0,"slotHours":3,"tebibytesBilled":6,"computeIntensity":0.5,"durationMs":4200,"job":{"project":"shop","location":"EU","jobId":"job_1","createdAt":"2026-10-19T12:00:00Z","statementType":"SELECT","onReservation":false,"cacheHit":false,"labels":{"node_id":"orders"}}},"live":{"outcome":"read","statement":"SELECT total FROM shop.orders","tables":[],"readsOtherTables":false,"stages":[]}}`, 0},
 }
 
 func (api *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {

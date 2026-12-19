@@ -30,7 +30,7 @@ func (c *Client) ListSavedFilters(ctx context.Context, workspaceID string, opts 
 	if err != nil {
 		return nil, err
 	}
-	opts.apply(req)
+	opts.applySearch(req)
 
 	var resp SavedFiltersListResponse
 	if err := c.do(req, &resp); err != nil {

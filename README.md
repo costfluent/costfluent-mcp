@@ -141,8 +141,9 @@ cursor://anysphere.cursor-deeplink/mcp/install?name=costfluent&config=eyJjb21tYW
 
 The server asks the API which capabilities its token carries and whether the organization lets AI
 agents create and change objects, and offers only the tools both allow. A token carrying none of the capabilities below stops the server at start with an error
-naming them. A workspace token reads its own workspace unless a tool is told otherwise, and the API
-refuses any other.
+naming them. A workspace token reads its own workspace unless a tool is told otherwise, the API
+refuses any other, and the server does not offer it the tools the table calls an organization
+token's.
 
 | Tool | What it does | Capability |
 |---|---|---|
@@ -164,11 +165,13 @@ refuses any other.
 | `list_commitments` | Reservations, savings plans and committed use discounts with their term and utilization | `viewCosts` (View costs) |
 | `get_commitment_coverage` | Coverage, effective savings rate and unused commitment over a date range, by month unless asked otherwise | `viewCosts` (View costs) |
 | `get_kubernetes_efficiency` | Cost, idle cost and CPU and memory efficiency per cluster, namespace or workload, at most 500 rows | `viewCosts` (View costs) |
+| `list_bigquery_jobs` | What each BigQuery query job cost over at most 35 days, job by job or per value of a label, at most 500 rows | `viewCosts` (View costs) |
+| `get_bigquery_job` | One job's cost and, where its connection shows statements, its SQL, tables and stages | `viewCosts` (View costs) |
 | `get_cost_summary` | A window's total, its change, top services and cost per provider | `viewCosts` (View costs) |
 | `translate_cost_filter` | A cost filter in both spellings, CQL and its JSON document | `viewCosts` (View costs) |
 | `list_segments` | A workspace's allocation segments | `viewCostAllocation` (View cost allocation) |
 | `list_allocation_rules` | A workspace's allocation rules in the order they apply | `viewCostAllocation` (View cost allocation) |
-| `list_allocation_lookups` | A workspace's allocation lookup tables with their patterns, or one by its ID with every entry | `viewCostAllocation` (View cost allocation) |
+| `list_allocation_lookups` | A workspace's allocation lookup tables with their patterns, or one by its ID with up to 500 of its entries | `viewCostAllocation` (View cost allocation) |
 | `get_allocation_coverage` | How much of a date range's cost the allocation rules claim | `viewCostAllocation` (View cost allocation) |
 | `preview_allocation_rule` | What an unsaved allocation rule would move, before it exists; it needs `viewCosts` too and is served with agent writes off | `viewCostAllocation` (View cost allocation) |
 | `trace_cost_line` | Which virtual tag values and which allocation rule one typed cost line gets, with a tag's draft (`manageTags` too) or an unsaved rule (`viewCosts` too) tried beside them; served with agent writes off | `viewCostAllocation` (View cost allocation) |
@@ -180,7 +183,7 @@ refuses any other.
 | `list_cost_report_subscription_runs` | A subscription's deliveries of the last 30 days, or with `run_id` what one delivery carried, which needs `viewCosts` too | `viewCostReportSubscriptions` (View report schedules) |
 | `preview_cost_report_subscription` | What a delivery of a report would carry now, for a channel kind and language, before any subscription exists; it needs `viewCosts` and `viewCostReports` too and is served with agent writes off | `viewCostReportSubscriptions` (View report schedules) |
 | `list_delivery_channels` | The organization's notification channels, without their config; an organization token's read | `viewMembers` (View members) |
-| `list_teams` | The organization's teams with their member counts, never their members | `viewMembers` (View members) |
+| `list_teams` | The organization's teams with their member counts, never their members; an organization token's read | `viewMembers` (View members) |
 | `list_saved_filters` | A workspace's saved cost filters | `viewCostReports` (View cost reports) |
 | `list_connections` | The organization's connections and their last sync | `viewProviders` (View integrations) |
 | `get_collection_status` | Each connection's cost freshness; an organization token's read | `viewProviders` (View integrations) |
@@ -200,7 +203,7 @@ refuses any other.
 | `get_cost_change_tree` | A change as risers and fallers down one to four groupings | `viewCosts` (View costs) |
 | `get_dashboard_widget_data` | A dashboard report widget's numbers, with a console link; it needs `viewCosts` too, and `viewCostReports` for a widget charting a business metric | `viewDashboards` (View dashboards) |
 | `suggest_group_by` | The groupings that explain a month's change best | `viewCosts` (View costs) |
-| `create_annotation` | Adds a note on a date or at a time to saved cost reports or the whole workspace, with tags, a link and key and value pairs | `updateCostReport` (Update cost reports) |
+| `create_annotation` | Adds a note on a date or at a time to saved cost reports or the whole workspace, with a category, tags, a link and key and value pairs | `updateCostReport` (Update cost reports) |
 | `create_cost_report` | Saves a new cost report | `createCostReport` (Create cost reports) |
 | `update_cost_report` | Changes a saved cost report, keeping what the call leaves out | `updateCostReport` (Update cost reports) |
 | `create_budget` | Creates a budget | `createBudget` (Create budgets) |
@@ -236,7 +239,7 @@ refuses any other.
 | `update_dashboard_widget` | Changes a widget; what it leaves out stays | `updateDashboard` (Update dashboards) |
 | `set_default_dashboard` | Sets or unsets a workspace's default dashboard | `updateDashboard` (Update dashboards) |
 | `set_dashboard_saved_filter` | Attaches a saved filter to a dashboard, or detaches it | `updateDashboard` (Update dashboards) |
-| `set_team_default_dashboard` | Sets or removes a team's default dashboard in a workspace; the API also needs `viewDashboards` | `manageWorkspaceAccess` (Manage workspace access) |
+| `set_team_default_dashboard` | Sets or removes a team's default dashboard in a workspace; an organization token's write, and the API also needs `viewDashboards` | `manageWorkspaceAccess` (Manage workspace access) |
 | `update_annotation` | Changes a note, read first with its version, which needs `viewCostReports` | `updateCostReport` (Update cost reports) |
 | `resolve_annotation` | Marks a note resolved | `updateCostReport` (Update cost reports) |
 | `reopen_annotation` | Reopens a resolved note | `updateCostReport` (Update cost reports) |

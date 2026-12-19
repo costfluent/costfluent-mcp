@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/costfluent/costfluent-mcp/internal/costfluent"
 )
@@ -267,8 +268,7 @@ func callNext(c WorkspaceContext, served []string) []NextCall {
 			next = append(next, NextCall{Tool: tool, Why: why})
 		}
 	}
-	// Collection status is an organization token's read: the API refuses a workspace token it.
-	if c.Token.Type == costfluent.TokenTypeOrganization && c.Connections != nil {
+	if c.Connections != nil {
 		if len(c.Connections.Items) == 0 {
 			add("get_collection_status", "the workspace has no connection, so it holds no cost yet")
 		}
@@ -335,18 +335,35 @@ type SearchSavedObjectsInput struct {
 }
 
 // searchKind is one kind search_saved_objects reads: its section, capability and the reader of up
-// to searchPages pages of its matches.
+// to searchPages pages of its matches. A paged kind hands the words to the API's search, so the pages
+// hold matches rather than every object, and keeps matching them itself, so a server older than the
+// tool, which ignores the search, still answers correctly.
 type searchKind struct {
 	name       string
 	capability costfluent.Capability
 	read       func(context.Context, *handlers, string, []string) ([]Match, error)
 }
 
+// maxAPISearch is the longest search or annotation text, in UTF-16 code units, the Public API takes; it
+// refuses a longer one.
+const maxAPISearch = 200
+
+// apiSearch is the search a kind sends: the words, or nothing when they are longer than the API takes, so
+// the kind reads its pages unsearched and matches the words itself, as against an older server. Those
+// pages then hold every object rather than the matches, so a match past their cap is not found.
+func apiSearch(words []string) string {
+	search := strings.Join(words, " ")
+	if len(utf16.Encode([]rune(search))) > maxAPISearch {
+		return ""
+	}
+	return search
+}
+
 // searchKinds are the kinds in the order a search answers them; the first is the tool's capability.
 var searchKinds = []searchKind{
 	{"cost_reports", costfluent.CapabilityViewCostReports, func(ctx context.Context, h *handlers, ws string, words []string) ([]Match, error) {
 		return pages(ctx, words, func(page int) ([]Match, bool, error) {
-			resp, err := h.client.ListCostReportsPage(ctx, ws, nil, &costfluent.PageOptions{Page: page, Limit: pageSize})
+			resp, err := h.client.ListCostReportsPage(ctx, ws, nil, &costfluent.PageOptions{Page: page, Limit: pageSize, Search: apiSearch(words)})
 			if err != nil {
 				return nil, false, err
 			}
@@ -355,7 +372,7 @@ var searchKinds = []searchKind{
 	}},
 	{"saved_filters", costfluent.CapabilityViewCostReports, func(ctx context.Context, h *handlers, ws string, words []string) ([]Match, error) {
 		return pages(ctx, words, func(page int) ([]Match, bool, error) {
-			resp, err := h.client.ListSavedFilters(ctx, ws, &costfluent.PageOptions{Page: page, Limit: pageSize})
+			resp, err := h.client.ListSavedFilters(ctx, ws, &costfluent.PageOptions{Page: page, Limit: pageSize, Search: apiSearch(words)})
 			if err != nil {
 				return nil, false, err
 			}
@@ -371,7 +388,7 @@ var searchKinds = []searchKind{
 	}},
 	{"dashboards", costfluent.CapabilityViewDashboards, func(ctx context.Context, h *handlers, ws string, words []string) ([]Match, error) {
 		return pages(ctx, words, func(page int) ([]Match, bool, error) {
-			resp, err := h.client.ListDashboards(ctx, ws, &costfluent.PageOptions{Page: page, Limit: pageSize})
+			resp, err := h.client.ListDashboards(ctx, ws, &costfluent.PageOptions{Page: page, Limit: pageSize, Search: apiSearch(words)})
 			if err != nil {
 				return nil, false, err
 			}
@@ -380,7 +397,7 @@ var searchKinds = []searchKind{
 	}},
 	{"budgets", costfluent.CapabilityViewBudgets, func(ctx context.Context, h *handlers, ws string, words []string) ([]Match, error) {
 		return pages(ctx, words, func(page int) ([]Match, bool, error) {
-			resp, err := h.client.ListBudgets(ctx, ws, &costfluent.PageOptions{Page: page, Limit: pageSize})
+			resp, err := h.client.ListBudgets(ctx, ws, &costfluent.PageOptions{Page: page, Limit: pageSize, Search: apiSearch(words)})
 			if err != nil {
 				return nil, false, err
 			}
@@ -389,7 +406,7 @@ var searchKinds = []searchKind{
 	}},
 	{"segments", costfluent.CapabilityViewCostAllocation, func(ctx context.Context, h *handlers, ws string, words []string) ([]Match, error) {
 		return pages(ctx, words, func(page int) ([]Match, bool, error) {
-			resp, err := h.client.ListSegmentsPage(ctx, ws, &costfluent.PageOptions{Page: page, Limit: pageSize})
+			resp, err := h.client.ListSegmentsPage(ctx, ws, &costfluent.PageOptions{Page: page, Limit: pageSize, Search: apiSearch(words)})
 			if err != nil {
 				return nil, false, err
 			}
@@ -398,7 +415,7 @@ var searchKinds = []searchKind{
 	}},
 	{"virtual_tags", costfluent.CapabilityViewTags, func(ctx context.Context, h *handlers, ws string, words []string) ([]Match, error) {
 		return pages(ctx, words, func(page int) ([]Match, bool, error) {
-			resp, err := h.client.ListVirtualTags(ctx, ws, &costfluent.PageOptions{Page: page, Limit: pageSize})
+			resp, err := h.client.ListVirtualTags(ctx, ws, &costfluent.PageOptions{Page: page, Limit: pageSize, Search: apiSearch(words)})
 			if err != nil {
 				return nil, false, err
 			}
@@ -407,7 +424,7 @@ var searchKinds = []searchKind{
 	}},
 	{"cost_alerts", costfluent.CapabilityViewCosts, func(ctx context.Context, h *handlers, ws string, words []string) ([]Match, error) {
 		return pages(ctx, words, func(page int) ([]Match, bool, error) {
-			resp, err := h.client.ListCostAlerts(ctx, ws, &costfluent.PageOptions{Page: page, Limit: pageSize})
+			resp, err := h.client.ListCostAlerts(ctx, ws, &costfluent.PageOptions{Page: page, Limit: pageSize, Search: apiSearch(words)})
 			if err != nil {
 				return nil, false, err
 			}
@@ -417,7 +434,7 @@ var searchKinds = []searchKind{
 	// The API matches an annotation's text itself, so one read finds what five pages might miss.
 	{"annotations", costfluent.CapabilityViewCostReports, func(ctx context.Context, h *handlers, ws string, words []string) ([]Match, error) {
 		resp, err := h.client.ListAnnotations(ctx, ws, &costfluent.ListAnnotationsOptions{
-			IncludeResolved: true, Text: strings.Join(words, " "), PageOptions: costfluent.PageOptions{Page: 1, Limit: pageSize},
+			IncludeResolved: true, Text: apiSearch(words), PageOptions: costfluent.PageOptions{Page: 1, Limit: pageSize},
 		})
 		if err != nil {
 			return nil, err
@@ -434,7 +451,7 @@ var searchKinds = []searchKind{
 	}},
 	{"business_metrics", costfluent.CapabilityViewCostReports, func(ctx context.Context, h *handlers, ws string, words []string) ([]Match, error) {
 		return pages(ctx, words, func(page int) ([]Match, bool, error) {
-			resp, err := h.client.ListBusinessMetrics(ctx, ws, &costfluent.PageOptions{Page: page, Limit: pageSize})
+			resp, err := h.client.ListBusinessMetrics(ctx, ws, &costfluent.PageOptions{Page: page, Limit: pageSize, Search: apiSearch(words)})
 			if err != nil {
 				return nil, false, err
 			}
@@ -445,7 +462,7 @@ var searchKinds = []searchKind{
 	}},
 	{"report_subscriptions", costfluent.CapabilityViewCostReportSubscriptions, func(ctx context.Context, h *handlers, ws string, words []string) ([]Match, error) {
 		return pages(ctx, words, func(page int) ([]Match, bool, error) {
-			resp, err := h.client.ListCostReportSubscriptions(ctx, ws, "", &costfluent.PageOptions{Page: page, Limit: pageSize})
+			resp, err := h.client.ListCostReportSubscriptions(ctx, ws, "", &costfluent.PageOptions{Page: page, Limit: pageSize, Search: apiSearch(words)})
 			if err != nil {
 				return nil, false, err
 			}

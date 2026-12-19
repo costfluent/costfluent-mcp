@@ -104,6 +104,42 @@ func TestImportBusinessMetricValuesSendsExactAmounts(t *testing.T) {
 	}
 }
 
+func TestCreateBusinessMetricSendsItsGranularityOnlyWhenSet(t *testing.T) {
+	const read = `{"id":"bmt_1","granularity":"hour"}`
+	c, got := testClient(t, stub{201, `{"id":"bmt_1"}`}, stub{200, read}, stub{201, `{"id":"bmt_1"}`}, stub{200, read})
+
+	for _, granularity := range []string{"hour", ""} {
+		if _, err := c.CreateBusinessMetric(context.Background(), &CreateBusinessMetricInput{
+			WorkspaceID: "ws_1", Name: "Requests", Unit: "request", Granularity: granularity,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantBody(t, (*got)[0], "granularity", "hour")
+	if _, sent := (*got)[2].Body["granularity"]; sent {
+		t.Fatalf("an unset granularity was sent: %v", (*got)[2].Body)
+	}
+}
+
+func TestImportBusinessMetricValuesNamesAnHourlyValuesHour(t *testing.T) {
+	c, got := testClient(t, stub{200, `{"created":2,"updated":0,"unchanged":0}`})
+
+	hour := time.Date(2026, 9, 1, 14, 0, 0, 0, time.UTC)
+	if _, err := c.ImportBusinessMetricValues(context.Background(), "ws_1", "bmt_1", []BusinessMetricValue{
+		{Date: "2026-09-01", Amount: "6", Hour: &hour},
+		{Date: "2026-09-01", Amount: "10"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	values, ok := (*got)[0].Body["values"].([]any)
+	if !ok || len(values) != 2 || values[0].(map[string]any)["hour"] != "2026-09-01T14:00:00Z" {
+		t.Fatalf("sent %v", (*got)[0].Body)
+	}
+	if _, sent := values[1].(map[string]any)["hour"]; sent {
+		t.Fatalf("a day's value was sent with an hour: %v", values[1])
+	}
+}
+
 func TestImportBusinessMetricValuesIntoABoundMetricIsAConflict(t *testing.T) {
 	c, _ := testClient(t, stub{409, `{"type":"about:blank","title":"Conflict","status":409,"code":"conflict","detail":"This metric is filled from its Shop Datadog source. Remove the source to import values.","errors":[{"code":"BusinessMetric.SourceBound","params":{"connection":"Shop Datadog"}}]}`})
 

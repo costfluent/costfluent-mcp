@@ -19,7 +19,7 @@ func TestListAuditLogsSendsItsFiltersAndWalksPages(t *testing.T) {
 	to := time.Date(2026, 10, 15, 12, 30, 0, 0, time.FixedZone("CEST", 2*60*60))
 	page, err := c.ListAuditLogs(context.Background(), &ListAuditLogsOptions{
 		PageOptions: PageOptions{Page: 1, Limit: 10},
-		EventName:   "team.created", ObjectType: "team", ActorID: "usr_1", TargetUserID: "usr_2",
+		EventName:   "team.created", ObjectType: "team", ObjectID: "team_1", ActorID: "usr_1", TargetUserID: "usr_2",
 		From: from, To: to,
 	})
 	if err != nil {
@@ -28,6 +28,7 @@ func TestListAuditLogsSendsItsFiltersAndWalksPages(t *testing.T) {
 	wantRequest(t, (*got)[0], "GET", "/v1/audit-logs")
 	wantQuery(t, (*got)[0], "eventName", "team.created")
 	wantQuery(t, (*got)[0], "objectType", "team")
+	wantQuery(t, (*got)[0], "objectId", "team_1")
 	wantQuery(t, (*got)[0], "actorId", "usr_1")
 	wantQuery(t, (*got)[0], "targetUserId", "usr_2")
 	wantQuery(t, (*got)[0], "from", "2026-10-01T00:00:00Z")
@@ -64,5 +65,24 @@ func TestListAuditLogsSendsNoFilterItWasNotGiven(t *testing.T) {
 	}
 	if q := (*got)[0].Query; len(q) != 0 {
 		t.Errorf("sent query %v unasked", q)
+	}
+}
+
+func TestListAuditLogsFiltersByAndDecodesTheActorKind(t *testing.T) {
+	c, got := testClient(t, stub{200, `{"links":{},"data":[
+		{"id":"aud_1","eventName":"team.created","actorKind":"apiToken","apiTokenName":"Terraform CI","createdAt":"2026-10-14T09:00:00Z"},
+		{"id":"aud_2","eventName":"team.deleted","actorKind":null,"apiTokenName":null,"createdAt":"2026-10-14T08:00:00Z"}]}`})
+
+	page, err := c.ListAuditLogs(context.Background(), &ListAuditLogsOptions{ActorKind: AuditActorKindAPIToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantQuery(t, (*got)[0], "actorKind", "apiToken")
+	token, old := page.Data[0], page.Data[1]
+	if token.ActorKind == nil || *token.ActorKind != AuditActorKindAPIToken || token.APITokenName == nil || *token.APITokenName != "Terraform CI" {
+		t.Fatalf("decoded %+v", token)
+	}
+	if old.ActorKind != nil || old.APITokenName != nil {
+		t.Fatalf("an entry with no stored kind decoded as %+v", old)
 	}
 }

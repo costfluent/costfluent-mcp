@@ -1,6 +1,6 @@
 ---
 name: recipes
-description: A library of ready cost jobs for Costfluent, each a short card naming its outcome, the tools to call in order, what to confirm before any save and what it leaves behind. Covers savings by owner, expiring commitments, Kubernetes idle cost, AI spend by model, untagged cost, credits, invoice totals, month over month change, a weekly services report, a report sent to a channel every week, Kubernetes cost by namespace, an environment tag, team showback, a spike alert, a budget dashboard, the cost of a pull request or of a recurring job, and more. Use when someone asks for one of these jobs, or for a report, check or dashboard that a card matches.
+description: A library of ready cost jobs for Costfluent, each a short card naming its outcome, the tools to call in order, what to confirm before any save and what it leaves behind. Covers savings by owner, expiring commitments, Kubernetes idle cost, costly BigQuery jobs, AI spend by model, untagged cost, credits, invoice totals, month over month change, a weekly services report, a report sent to a channel every week, Kubernetes cost by namespace, an environment tag, team showback, a spike alert, a budget dashboard, the cost of a pull request or of a recurring job, and more. Use when someone asks for one of these jobs, or for a report, check or dashboard that a card matches.
 license: Apache-2.0
 metadata:
   writes: "true"
@@ -42,6 +42,7 @@ Use this skill when a request matches a known cost job: "build me a weekly servi
 | `commitment-expiry` | Commitments ending within the window, earliest first |
 | `commitment-coverage-gap` | Uncovered eligible usage per provider and month, and where it sits |
 | `kubernetes-idle-by-namespace` | Namespaces with the most idle cost, and the workloads behind them |
+| `investigate-a-costly-bigquery-job` | The BigQuery jobs that cost most, and what the costliest one read and computed |
 | `ai-spend-by-model-and-token-type` | AI spend by model and token type, with token counts |
 | `ai-token-budget` | A usage budget in tokens sized from recent usage, saved after a yes |
 | `untagged-cost-by-account` | Untagged cost and the accounts holding it |

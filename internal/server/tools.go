@@ -44,671 +44,685 @@ func (h *handlers) tools() []toolDef {
 					"the measures, amounts and group_by slots the cost reads take, its connections with their last sync, saved reports, dashboards, " +
 					"segments, budgets, cost alerts, business metrics and tag policy, up to 20 of each, and call_next, the tools to call next and why. " +
 					"A section the token may not read is named in skipped with the capability it needs. sample_data says when every connection " +
-					"is sample data. Needs the viewWorkspace capability (“View workspaces”)."),
+					"is sample data. Needs viewWorkspace (“View workspaces”)."),
 				Annotations: readOnly("Get workspace context"),
 			}, handle(h.getWorkspaceContext))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"search_saved_objects", costfluent.CapabilityViewCostReports, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name: "search_saved_objects",
 				Description: tenantText("Find a workspace's saved objects by the words in their names: cost reports, saved filters, folders, dashboards, " +
 					"budgets, segments, virtual tags, cost alerts, annotations, business metrics and report subscriptions, up to 20 of each kind, " +
 					"each named with its kind and ID. A kind the token may not read is named in skipped with the capability it needs. " +
-					"Needs the viewCostReports capability (“View cost reports”)."),
+					"Needs viewCostReports (“View cost reports”)."),
 				Annotations: readOnly("Search saved objects"),
 			}, handle(h.searchSavedObjects))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_workspaces", costfluent.CapabilityViewWorkspace, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_workspaces",
-				Description: tenantText("List the workspaces this API token can read, with their currency and time zone. A workspace token sees only its own. Needs the viewWorkspace capability (“View workspaces”)."),
+				Description: tenantText("List the workspaces this API token can read, with their currency and time zone. A workspace token sees only its own. Needs viewWorkspace (“View workspaces”)."),
 				Annotations: readOnly("List workspaces"),
 			}, handle(h.listWorkspaces))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"query_costs", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "query_costs",
-				Description: tenantText("Query cost, usage or resource count over a date range or a named range, per period and optionally grouped, narrowed by a Costfluent cost filter. Without workspace_id an organization token reads every workspace." + dateIntervalNames + " A named range takes no start_date or end_date. It reads page 1 only; later pages are custom with the dates its meta answers. Its meta's idleCapacitySpread says where Kubernetes idle capacity went: off keeps it as the __idle__ namespace, byCluster or byNode spread it onto the namespaces that ran there. Needs the viewCosts capability (“View costs”)."),
+				Description: tenantText("Query cost, usage or resource count over a date range or a named range, per period and optionally grouped, narrowed by a Costfluent cost filter. Without workspace_id an organization token reads every workspace." + dateIntervalNames + " A named range takes no start_date or end_date. It reads page 1 only; later pages are custom with the dates its meta answers. Its meta's idleCapacitySpread says where Kubernetes idle capacity went: off keeps it as the __idle__ namespace, byCluster or byNode spread it onto the namespaces that ran there. Needs viewCosts (“View costs”)."),
 				Annotations: readOnly("Query costs"),
 			}, handle(h.queryCosts))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_cost_reports", costfluent.CapabilityViewCostReports, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_cost_reports",
-				Description: tenantText("List a workspace's saved cost reports: their window, grouping, filter and settings. Needs the viewCostReports capability (“View cost reports”)."),
+				Description: tenantText("List a workspace's saved cost reports: their window, grouping, filter and settings. Needs viewCostReports (“View cost reports”)."),
 				Annotations: readOnly("List cost reports"),
 			}, handle(h.listCostReports))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"get_cost_report_data", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "get_cost_report_data",
-				Description: tenantText("Compute the numbers a saved cost report shows now: its total, series per period and breakdown by group. A report too large for one answer keeps only its most recent periods, at least its last: series_omitted_periods counts the dates left out and series_from is the first date its series, comparison, unit cost and forecast keep, while the summary, breakdown and names always cover the whole window; query_costs over the report's startDate to endDate with a coarser granularity reads the earlier periods. Needs the viewCosts capability (“View costs”), and viewCostReports (“View cost reports”) too for a report that charts a business metric."),
+				Description: tenantText("Compute the numbers a saved cost report shows now: its total, series per period and breakdown by group. A report too large for one answer keeps only its most recent periods, at least its last: series_omitted_periods counts the dates left out and series_from is the first date its series, comparison, unit cost and forecast keep, while the summary, breakdown and names always cover the whole window; query_costs over the report's startDate to endDate with a coarser granularity reads the earlier periods. Needs viewCosts (“View costs”), and viewCostReports (“View cost reports”) too for a report that charts a business metric."),
 				Annotations: readOnly("Get cost report data"),
 			}, handle(h.getCostReportData))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"get_cost_report_sql", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "get_cost_report_sql",
-				Description: tenantText("Write a saved cost report's SQL over the bucket export's FOCUS columns for one engine, reading FROM focus_costs (replace with your table), amounts per billing currency. A setting the export cannot express, such as a segment, gets no SQL and its reason. Needs the viewCosts capability (“View costs”), and viewCostReports (“View cost reports”) for a report charting a business metric."),
+				Description: tenantText("Write a saved cost report's SQL over the bucket export's FOCUS columns for one engine, reading FROM focus_costs (replace with your table), amounts per billing currency. A setting the export cannot express, such as a segment, gets no SQL and its reason. Needs viewCosts (“View costs”), and viewCostReports (“View cost reports”) for a report charting a business metric."),
 				Annotations: readOnly("Get cost report SQL"),
 			}, handle(h.getCostReportSQL))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"get_cost_report_snapshots", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "get_cost_report_snapshots",
-				Description: tenantText("List the months a saved cost report recorded on its workspace's record day, newest first, or read one with month (yyyy-MM): its total and rows as read that day, the connections still re-reading it, and what moved the live month since (restatements, rule changes, an edited report). A copy to compare get_cost_report_data with, never a period lock. Needs the viewCosts capability (“View costs”), and viewCostReports (“View cost reports”) too."),
+				Description: tenantText("List the months a saved cost report recorded on its workspace's record day, newest first, or read one with month (yyyy-MM): its total and rows as read that day, the connections still re-reading it, and what moved the live month since (restatements, rule changes, an edited report). A copy to compare get_cost_report_data with, never a period lock. Needs viewCosts (“View costs”), and viewCostReports (“View cost reports”) too."),
 				Annotations: readOnly("Get cost report snapshots"),
 			}, handle(h.getCostReportSnapshots))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_annotations", costfluent.CapabilityViewCostReports, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_annotations",
-				Description: tenantText("List a workspace's annotations by date: notes pinned to a day on its cost reports or its whole workspace, and the markers a budget or cost alert leaves as it fires, each with its source, text or firing, reports, tags, link, keys and values. Narrowed by cost report, dates, text, sources, categories and tags; resolved ones only with include_resolved. Needs the viewCostReports capability (“View cost reports”)."),
+				Description: tenantText("List a workspace's annotations by date: notes pinned to a day on its cost reports or its whole workspace, and the markers a budget or cost alert leaves as it fires, each with its source, text or firing, reports, tags, link, keys and values. Narrowed by cost report, dates, text, sources, categories and tags; resolved ones only with include_resolved. Needs viewCostReports (“View cost reports”)."),
 				Annotations: readOnly("List annotations"),
 			}, handle(h.listAnnotations))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_change_events", costfluent.CapabilityViewCostReports, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_change_events",
-				Description: tenantText("List what changed in a workspace's connections over UTC days, newest first: GitHub production deployments and merged pull requests, and commitments starting or ending on the bill, each with its kind, subject, label, link and time. Read it beside list_annotations to explain a cost change. Needs the viewCostReports capability (“View cost reports”)."),
+				Description: tenantText("List what changed in a workspace's connections over UTC days, newest first: GitHub production deployments and merged pull requests, and commitments starting or ending on the bill, each with its kind, subject, label, link and time. Read it beside list_annotations to explain a cost change. Needs viewCostReports (“View cost reports”)."),
 				Annotations: readOnly("List change events"),
 			}, handle(h.listChangeEvents))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_events", costfluent.CapabilityViewWorkspace, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_events",
-				Description: tenantText("List the last 30 days' events, newest first, including those no webhook received, each with its id (a delivery's event_id), type, time, workspace or connection, and data as a webhook carries it. A connection's, the plan's or the audit log's events need the capability that reads those. Needs the viewWorkspace capability (“View workspaces”)."),
+				Description: tenantText("List the last 30 days' events, newest first, including those no webhook received, each with its id (a delivery's event_id), type, time, workspace or connection, and data as a webhook carries it. A connection's, the plan's or the audit log's events need the capability that reads those. Needs viewWorkspace (“View workspaces”)."),
 				Annotations: readOnly("List events"),
 			}, handle(h.listEvents))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_budgets", costfluent.CapabilityViewBudgets, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_budgets",
-				Description: tenantText("List a workspace's budgets with their measure, amount, current spend, amount budgeted to date and state (onTrack, atRisk, over), the spend in other currencies it does not count (unconverted), and the date its spend counts from when the plan's history starts inside the period (historyFloor). The current spend and state leave the unconverted spend out, so a budget can read onTrack while its scope is over. costAmount is the cost a workspace or segment budget counts (billed, effective, list or contracted), null when it counts its report's. A budget whose measure is usage counts a quantity in its usageUnit, not money in its currency. Needs the viewBudgets capability (“View budgets”)."),
+				Description: tenantText("List a workspace's budgets with their measure, amount, current spend, amount budgeted to date and state (onTrack, atRisk, over), the spend in other currencies it does not count (unconverted), and the date its spend counts from when the plan's history starts inside the period (historyFloor). The current spend and state leave the unconverted spend out, so a budget can read onTrack while its scope is over. costAmount is the cost a workspace or segment budget counts (billed, effective, list or contracted), null when it counts its report's. A budget whose measure is usage counts a quantity in its usageUnit, not money in its currency. Needs viewBudgets (“View budgets”)."),
 				Annotations: readOnly("List budgets"),
 			}, handle(h.listBudgets))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"get_budget_grid", costfluent.CapabilityViewBudgets, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "get_budget_grid",
-				Description: tenantText("Read a cost budget's grid: for its total, each line (one value of its split, with its owning team) and everything else, per period, the budget, the actual spend through today, the total's forecast with its range, and the delta (actual, else forecast, minus budget). Up to 12 periods, in the live amounts or a saved version's. A usage budget has none. Needs the viewBudgets capability (“View budgets”)."),
+				Description: tenantText("Read a cost budget's grid: for its total, each line (one value of its split, with its owning team) and everything else, per period, the budget, the actual spend through today, the total's forecast with its range, and the delta (actual, else forecast, minus budget). Up to 12 periods, in the live amounts or a saved version's. A usage budget has none. Needs viewBudgets (“View budgets”)."),
 				Annotations: readOnly("Get budget grid"),
 			}, handle(h.getBudgetGrid))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_anomalies", costfluent.CapabilityViewAnomalies, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_anomalies",
-				Description: tenantText("List detected cost anomalies, newest first, with expected and actual cost, dated from start_date to end_date when given. A workspace token sees only its workspace's. Needs the viewAnomalies capability (“View anomalies”)."),
+				Description: tenantText("List detected cost anomalies, newest first, with expected and actual cost, dated from start_date to end_date when given. A workspace token sees only its workspace's. Needs viewAnomalies (“View anomalies”)."),
 				Annotations: readOnly("List anomalies"),
 			}, handle(h.listAnomalies))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_savings_items", costfluent.CapabilityViewSavingsItems, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_savings_items",
-				Description: tenantText("List a workspace's savings queue: each finding's title, evidence, estimated monthly saving in its currency, confidence, risk, effort, status and source, newest first or largest saving first, narrowed by tab, source, kind, connection, the resources of a cost estimate or a minimum monthly saving. Needs the viewSavingsItems capability (“View savings”)."),
+				Description: tenantText("List a workspace's savings queue: each finding's title, evidence, estimated monthly saving in its currency, confidence, risk, effort, status and source, newest first or largest saving first, narrowed by tab, source, kind, connection, the resources of a cost estimate or a minimum monthly saving. Needs viewSavingsItems (“View savings”)."),
 				Annotations: readOnly("List savings items"),
 			}, handle(h.listSavingsItems))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_commitments", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_commitments",
-				Description: tenantText("List the reservations, savings plans and committed use discounts held through a workspace's connections, earliest end first, with their term, payment option, hourly commitment, utilization, unused cost and days until expiry. Needs the viewCosts capability (“View costs”)."),
+				Description: tenantText("List the reservations, savings plans and committed use discounts held through a workspace's connections, earliest end first, with their term, payment option, hourly commitment, utilization, unused cost and days until expiry. Needs viewCosts (“View costs”)."),
 				Annotations: readOnly("List commitments"),
 			}, handle(h.listCommitments))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"get_commitment_coverage", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "get_commitment_coverage",
-				Description: tenantText("Read how much of a workspace's eligible usage its commitments covered over a date range, with the effective savings rate, utilization and unused commitment, per period and provider and in total, at amortized cost in the presentation currency. The figures leave out the spend listed as unconverted and, when the plan's history starts inside the range, the days before historyFloor. Needs the viewCosts capability (“View costs”)."),
+				Description: tenantText("Read how much of a workspace's eligible usage its commitments covered over a date range, with the effective savings rate, utilization and unused commitment, per period and provider and in total, at amortized cost in the presentation currency. The figures leave out the spend listed as unconverted and, when the plan's history starts inside the range, the days before historyFloor. Needs viewCosts (“View costs”)."),
 				Annotations: readOnly("Get commitment coverage"),
 			}, handle(h.getCommitmentCoverage))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"get_kubernetes_efficiency", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "get_kubernetes_efficiency",
-				Description: tenantText("Read the cost, idle cost and CPU and memory used and peak against requested of a workspace's Kubernetes clusters over a date range, per cluster, namespace or workload, largest cost first. It returns at most 500 rows: truncated is true when more matched and the smallest were left out. The figures leave out the spend listed as unconverted and the days before historyFloor. Needs the viewCosts capability (“View costs”)."),
+				Description: tenantText("Read the cost, idle cost and CPU and memory used and peak against requested of a workspace's Kubernetes clusters over a date range, per cluster, namespace or workload, largest cost first. It returns at most 500 rows: truncated is true when more matched and the smallest were left out. The figures leave out the spend listed as unconverted and the days before historyFloor. Needs viewCosts (“View costs”)."),
 				Annotations: readOnly("Get Kubernetes efficiency"),
 			}, handle(h.getKubernetesEfficiency))
-		}, reads},
+		}, reads, ofWorkspace},
+		{"list_bigquery_jobs", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
+			mcp.AddTool(s, &mcp.Tool{
+				Name:        "list_bigquery_jobs",
+				Description: tenantText("List what a workspace's BigQuery query jobs cost over at most 35 days, job by job or per value of a label, with slot-hours, TiB billed, totals, failed or stopped jobs and the query cost no job explains. It returns at most 500 rows: truncated is true when more matched. A null cost is not known, not zero. projects says whose jobs could not be read. Needs viewCosts (“View costs”)."),
+				Annotations: readOnly("List BigQuery jobs"),
+			}, handle(h.listBigQueryJobs))
+		}, reads, ofWorkspace},
+		{"get_bigquery_job", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
+			mcp.AddTool(s, &mcp.Tool{
+				Name:        "get_bigquery_job",
+				Description: tenantText("Read one BigQuery job list_bigquery_jobs names: its cost and, where its connection shows statements, its SQL, the tables it read and what each stage used. live.outcome off means the connection does not show them. Needs viewCosts (“View costs”)."),
+				Annotations: readOnly("Get BigQuery job"),
+			}, handle(h.getBigQueryJob))
+		}, reads, ofWorkspace},
 		{"get_cost_summary", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "get_cost_summary",
-				Description: tenantText("A window's total cost and its change against the period before, its top services and cost per provider, and through which day the data is settled. With no workspace, an organization token reads every workspace it may." + dateIntervalNames + " Needs the viewCosts capability (“View costs”)."),
+				Description: tenantText("A window's total cost and its change against the period before, its top services and cost per provider, and through which day the data is settled. With no workspace, an organization token reads every workspace it may." + dateIntervalNames + " Needs viewCosts (“View costs”)."),
 				Annotations: readOnly("Get cost summary"),
 			}, handle(h.getCostSummary))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"translate_cost_filter", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "translate_cost_filter",
-				Description: tenantText("Read a cost filter, written as CQL or as its JSON document, back in both spellings; one that does not parse is refused with the position. Needs the viewCosts capability (“View costs”)."),
+				Description: tenantText("Read a cost filter, written as CQL or as its JSON document, back in both spellings; one that does not parse is refused with the position. Needs viewCosts (“View costs”)."),
 				Annotations: readOnly("Translate cost filter"),
 			}, handle(h.translateCostFilter))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_segments", costfluent.CapabilityViewCostAllocation, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_segments",
-				Description: tenantText("List a workspace's allocation segments: the team, product and cost centre each allocates cost to, and whether it is shared. Needs the viewCostAllocation capability (“View cost allocation”)."),
+				Description: tenantText("List a workspace's allocation segments: the team, product and cost centre each allocates cost to, and whether it is shared. Needs viewCostAllocation (“View cost allocation”)."),
 				Annotations: readOnly("List segments"),
 			}, handle(h.listSegments))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_allocation_rules", costfluent.CapabilityViewCostAllocation, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_allocation_rules",
-				Description: tenantText("List a workspace's allocation rules in the order they apply: the costs each one's filter matches and the segment it allocates them to. Needs the viewCostAllocation capability (“View cost allocation”)."),
+				Description: tenantText("List a workspace's allocation rules in the order they apply: the costs each one's filter matches and the segment it allocates them to. Needs viewCostAllocation (“View cost allocation”)."),
 				Annotations: readOnly("List allocation rules"),
 			}, handle(h.listAllocationRules))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_allocation_lookups", costfluent.CapabilityViewCostAllocation, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_allocation_lookups",
-				Description: tenantText("List a workspace's allocation lookup tables, each a column set keyed on one cost row field with the patterns that fill keys no entry names, in the order they are tried, without entries; or one by its ID with every entry and the days it is in force. Needs the viewCostAllocation capability (“View cost allocation”)."),
+				Description: tenantText("List a workspace's allocation lookup tables, each a column set keyed on one cost row field with the patterns that fill keys no entry names, in the order they are tried, without entries; or one by its ID with its entries and the days each is in force, at most 500: entries_truncated is true when entryCount holds more. Needs viewCostAllocation (“View cost allocation”)."),
 				Annotations: readOnly("List allocation lookup tables"),
 			}, handle(h.listAllocationLookups))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"get_allocation_coverage", costfluent.CapabilityViewCostAllocation, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "get_allocation_coverage",
-				Description: tenantText("Read how much of a workspace's cost over a date range the allocation rules claim, per billing currency: direct, shared and unallocated cost, and each segment's share. Needs the viewCostAllocation capability (“View cost allocation”)."),
+				Description: tenantText("Read how much of a workspace's cost over a date range the allocation rules claim, per billing currency: direct, shared and unallocated cost, and each segment's share. Needs viewCostAllocation (“View cost allocation”)."),
 				Annotations: readOnly("Get allocation coverage"),
 			}, handle(h.getAllocationCoverage))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"preview_allocation_rule", costfluent.CapabilityViewCostAllocation, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "preview_allocation_rule",
-				Description: tenantText("Show what an unsaved allocation rule would move over a date range before anyone creates it, per billing currency: the cost and rows it would claim, coverage before and after, each segment's allocation before and after, and the earlier rules that already claim part of what it matches. Saves nothing. Needs the viewCostAllocation capability (“View cost allocation”) and viewCosts."),
+				Description: tenantText("Show what an unsaved allocation rule would move over a date range before anyone creates it, per billing currency: the cost and rows it would claim, coverage before and after, each segment's allocation before and after, and the earlier rules that already claim part of what it matches. Saves nothing. Needs viewCostAllocation (“View cost allocation”) and viewCosts."),
 				Annotations: readOnly("Preview allocation rule"),
 			}, handle(h.previewAllocationRule))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"trace_cost_line", costfluent.CapabilityViewCostAllocation, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "trace_cost_line",
-				Description: tenantText("Trace one cost line typed by hand through a workspace's virtual tags and allocation rules: each virtual tag's value and the branch that gave it (a collapsed tag key, a rule by its index, or the default, and whether the value map rewrote it), and the saved rule and segment that claim the line. draft_virtual_tag_id adds what that tag's saved draft would give, and candidate_filter, candidate_segment_id and candidate_priority ask whether an unsaved rule would claim the line first. Reads no cost and saves nothing. Needs the viewCostAllocation capability (“View cost allocation”), and manageTags (“Manage tags”) for a draft, viewCosts (“View costs”) for an unsaved rule."),
+				Description: tenantText("Trace one cost line typed by hand through a workspace's virtual tags and allocation rules: each virtual tag's value and the branch that gave it (a collapsed tag key, a rule by its index, or the default, and whether the value map rewrote it), and the saved rule and segment that claim the line. draft_virtual_tag_id adds what that tag's saved draft would give, and candidate_filter, candidate_segment_id and candidate_priority ask whether an unsaved rule would claim the line first. Reads no cost and saves nothing. Needs viewCostAllocation (“View cost allocation”), and manageTags (“Manage tags”) for a draft, viewCosts (“View costs”) for an unsaved rule."),
 				Annotations: readOnly("Trace cost line"),
 			}, handle(h.traceCostLine))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_virtual_tags", costfluent.CapabilityViewTags, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_virtual_tags",
-				Description: tenantText("List a workspace's virtual tags, each a key whose values rules derive from costs, or one by its ID. Needs the viewTags capability (“View tags”)."),
+				Description: tenantText("List a workspace's virtual tags, each a key whose values rules derive from costs, or one by its ID. Needs viewTags (“View tags”)."),
 				Annotations: readOnly("List virtual tags"),
 			}, handle(h.listVirtualTags))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"preview_virtual_tag", costfluent.CapabilityManageTags, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "preview_virtual_tag",
-				Description: tenantText("Group a workspace's cost by an unsaved virtual tag over a window, 30 days to today by default, and return the cost each value would carry, largest first, and per rule what its filter matches; cost nothing matches is under the empty value. Saves nothing. Needs the manageTags capability (“Manage tags”) and viewCosts."),
+				Description: tenantText("Group a workspace's cost by an unsaved virtual tag over a window, 30 days to today by default, and return the cost each value would carry, largest first, and per rule what its filter matches; cost nothing matches is under the empty value. Saves nothing. Needs manageTags (“Manage tags”) and viewCosts."),
 				Annotations: readOnly("Preview virtual tag"),
 			}, handle(h.previewVirtualTag))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_cost_alerts", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_cost_alerts",
-				Description: tenantText("List a workspace's cost alerts, or one by its ID; archived ones only when asked. Needs the viewCosts capability (“View costs”)."),
+				Description: tenantText("List a workspace's cost alerts, or one by its ID; archived ones only when asked. Needs viewCosts (“View costs”)."),
 				Annotations: readOnly("List cost alerts"),
 			}, handle(h.listCostAlerts))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_dashboards", costfluent.CapabilityViewDashboards, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_dashboards",
-				Description: tenantText("List a workspace's dashboards, or one by its ID, each with console_url to open it. Needs the viewDashboards capability (“View dashboards”)."),
+				Description: tenantText("List a workspace's dashboards, or one by its ID, each with console_url to open it. Needs viewDashboards (“View dashboards”)."),
 				Annotations: readOnly("List dashboards"),
 			}, handle(h.listDashboards))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_cost_report_subscriptions", costfluent.CapabilityViewCostReportSubscriptions, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_cost_report_subscriptions",
-				Description: tenantText("List a workspace's scheduled report deliveries: the report, schedule and channels of each. Needs the viewCostReportSubscriptions capability (“View report schedules”)."),
+				Description: tenantText("List a workspace's scheduled report deliveries: the report, schedule and channels of each. Needs viewCostReportSubscriptions (“View report schedules”)."),
 				Annotations: readOnly("List report subscriptions"),
 			}, handle(h.listCostReportSubscriptions))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_cost_report_subscription_runs", costfluent.CapabilityViewCostReportSubscriptions, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_cost_report_subscription_runs",
-				Description: tenantText("List a report subscription's deliveries of the last 30 days, newest first: when, whether it was a send now, and each channel's status and attempts. With run_id it answers that run instead: what it sent, as a channel kind shows it, with the figures it carried, which also needs viewCosts (“View costs”). Needs the viewCostReportSubscriptions capability (“View report schedules”)."),
+				Description: tenantText("List a report subscription's deliveries of the last 30 days, newest first: when, whether it was a send now, and each channel's status and attempts. With run_id it answers that run instead: what it sent, as a channel kind shows it, with the figures it carried, which also needs viewCosts (“View costs”). Needs viewCostReportSubscriptions (“View report schedules”)."),
 				Annotations: readOnly("List report subscription runs"),
 			}, handle(h.listCostReportSubscriptionRuns))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"preview_cost_report_subscription", costfluent.CapabilityViewCostReportSubscriptions, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "preview_cost_report_subscription",
-				Description: tenantText("Show what an unsaved report subscription would send now, with today's figures, as an email, Slack or Teams channel shows it: its subject, headline figures and sections in order, the blocks given or the fixed body. It saves and sends nothing, so it is served while agents may not change objects. Needs the viewCostReportSubscriptions capability (“View report schedules”), viewCosts (“View costs”) and viewCostReports (“View cost reports”)."),
+				Description: tenantText("Show what an unsaved report subscription would send now, with today's figures, as an email, Slack or Teams channel shows it: its subject, headline figures and sections in order, the blocks given or the fixed body. It saves and sends nothing, so it is served while agents may not change objects. Needs viewCostReportSubscriptions (“View report schedules”), viewCosts (“View costs”) and viewCostReports (“View cost reports”)."),
 				Annotations: readOnly("Preview report subscription"),
 			}, handle(h.previewCostReportSubscription))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_delivery_channels", costfluent.CapabilityViewMembers, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_delivery_channels",
-				Description: tenantText("List the organization's notification channels (email, Slack, Teams or webhook): the IDs report subscriptions and cost alerts deliver to, with each one's name and whether it is on, never its address or secret. An organization token's read. Needs the viewMembers capability (“View members”)."),
+				Description: tenantText("List the organization's notification channels (email, Slack, Teams or webhook): the IDs report subscriptions and cost alerts deliver to, with each one's name and whether it is on, never its address or secret. An organization token's read. Needs viewMembers (“View members”)."),
 				Annotations: readOnly("List delivery channels"),
 			}, handle(h.listDeliveryChannels))
-		}, reads},
+		}, reads, ofOrganization},
 		{"list_teams", costfluent.CapabilityViewMembers, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_teams",
-				Description: tenantText("List the organization's teams: each one's ID, name, member count and whether it is the Everyone team, never who its members are. These are the IDs set_team_default_dashboard takes. An organization token's read. Needs the viewMembers capability (“View members”)."),
+				Description: tenantText("List the organization's teams: each one's ID, name, member count and whether it is the Everyone team, never who its members are. These are the IDs set_team_default_dashboard takes. An organization token's read. Needs viewMembers (“View members”)."),
 				Annotations: readOnly("List teams"),
 			}, handle(h.listTeams))
-		}, reads},
+		}, reads, ofOrganization},
 		{"list_saved_filters", costfluent.CapabilityViewCostReports, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_saved_filters",
-				Description: tenantText("List a workspace's saved cost filters, each with its CQL. Needs the viewCostReports capability (“View cost reports”)."),
+				Description: tenantText("List a workspace's saved cost filters, each with its CQL. Needs viewCostReports (“View cost reports”)."),
 				Annotations: readOnly("List saved filters"),
 			}, handle(h.listSavedFilters))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_connections", costfluent.CapabilityViewProviders, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_connections",
-				Description: tenantText("List the organization's cloud and source connections with their status and last sync. Needs the viewProviders capability (“View integrations”)."),
+				Description: tenantText("List the organization's cloud and source connections with their status and last sync. Needs viewProviders (“View integrations”)."),
 				Annotations: readOnly("List connections"),
 			}, handle(h.listConnections))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"get_collection_status", costfluent.CapabilityViewProviders, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "get_collection_status",
-				Description: tenantText("Read each connection's cost freshness: how its cost arrives, the last day it covers and when the next delivery is due, or one connection's detail by its ID. An organization token's read. Needs the viewProviders capability (“View integrations”)."),
+				Description: tenantText("Read each connection's cost freshness: how its cost arrives, the last day it covers and when the next delivery is due, or one connection's detail by its ID. An organization token's read. Needs viewProviders (“View integrations”)."),
 				Annotations: readOnly("Get collection status"),
 			}, handle(h.getCollectionStatus))
-		}, reads},
+		}, reads, ofOrganization},
 		{"list_business_metrics", costfluent.CapabilityViewCostReports, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_business_metrics",
-				Description: tenantText("List a workspace's business metrics, the units a unit cost divides by. Needs the viewCostReports capability (“View cost reports”)."),
+				Description: tenantText("List a workspace's business metrics, the units a unit cost divides by. Needs viewCostReports (“View cost reports”)."),
 				Annotations: readOnly("List business metrics"),
 			}, handle(h.listBusinessMetrics))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_business_metric_values", costfluent.CapabilityViewCostReports, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_business_metric_values",
-				Description: tenantText("List a business metric's daily values, oldest first, from start_date to end_date when given. Needs the viewCostReports capability (“View cost reports”)."),
+				Description: tenantText("List a business metric's values, oldest first, from start_date to end_date when given. Needs viewCostReports (“View cost reports”)."),
 				Annotations: readOnly("List business metric values"),
 			}, handle(h.listBusinessMetricValues))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"get_tag_policy", costfluent.CapabilityViewTags, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "get_tag_policy",
-				Description: tenantText("Read a workspace's tag policy: the tag keys cost rows must carry, per provider and account. Needs the viewTags capability (“View tags”)."),
+				Description: tenantText("Read a workspace's tag policy: the tag keys cost rows must carry, per provider and account. Needs viewTags (“View tags”)."),
 				Annotations: readOnly("Get tag policy"),
 			}, handle(h.getTagPolicy))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"get_plan_usage", costfluent.CapabilityViewOrganization, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "get_plan_usage",
-				Description: tenantText("Read the organization's plan and its limits, and how much of each is used this period. An organization token's read. Needs the viewOrganization capability (“View organization”)."),
+				Description: tenantText("Read the organization's plan and its limits, and how much of each is used this period. An organization token's read. Needs viewOrganization (“View organization”)."),
 				Annotations: readOnly("Get plan usage"),
 			}, handle(h.getPlanUsage))
-		}, reads},
+		}, reads, ofOrganization},
 		{"get_cost_forecast", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "get_cost_forecast",
-				Description: tenantText("Project a workspace's cost for this month and the months after it. Needs the viewCosts capability (“View costs”)."),
+				Description: tenantText("Project a workspace's cost for this month and the months after it. Needs viewCosts (“View costs”)."),
 				Annotations: readOnly("Get cost forecast"),
 			}, handle(h.getCostForecast))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_cost_alert_events", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_cost_alert_events",
-				Description: tenantText("List a cost alert's firings: when, the threshold, the value that crossed it, and the status. Needs the viewCosts capability (“View costs”)."),
+				Description: tenantText("List a cost alert's firings: when, the threshold, the value that crossed it, and the status. Needs viewCosts (“View costs”)."),
 				Annotations: readOnly("List cost alert events"),
 			}, handle(h.listCostAlertEvents))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"preview_cost_alert", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "preview_cost_alert",
-				Description: tenantText("Replay an unsaved cost alert, as create_cost_alert takes it, over the last settled days, 45 when days is omitted: which days and groups it would fire on and notify, and one day's message as a channel would show it (message_day, else the latest that notifies; app_key email, slack or teams). It saves nothing, so it is served while agents may not change objects. A tagCoverageBelow alert is refused. Needs the viewCosts capability (“View costs”)."),
+				Description: tenantText("Replay an unsaved cost alert, as create_cost_alert takes it, over the last settled days, 45 when days is omitted: which days and groups it would fire on and notify, and one day's message as a channel would show it (message_day, else the latest that notifies; app_key email, slack or teams). It saves nothing, so it is served while agents may not change objects. A tagCoverageBelow alert is refused. Needs viewCosts (“View costs”)."),
 				Annotations: readOnly("Preview cost alert"),
 			}, handle(h.previewCostAlert))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_tag_keys", costfluent.CapabilityViewOrganization, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_tag_keys",
-				Description: tenantText("List the tag keys the organization's costs carry. An organization token's read. Needs the viewOrganization capability (“View organization”)."),
+				Description: tenantText("List the tag keys the organization's costs carry. An organization token's read. Needs viewOrganization (“View organization”)."),
 				Annotations: readOnly("List tag keys"),
 			}, handle(h.listTagKeys))
-		}, reads},
+		}, reads, ofOrganization},
 		{"list_cost_estimates", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_cost_estimates",
-				Description: tenantText("List a workspace's cost estimates of planned infrastructure changes, or one by its ID with its resources: the planned monthly cost and, once reconciled, the measured one. Needs the viewCosts capability (“View costs”)."),
+				Description: tenantText("List a workspace's cost estimates of planned infrastructure changes, or one by its ID with its resources: the planned monthly cost and, once reconciled, the measured one. Needs viewCosts (“View costs”)."),
 				Annotations: readOnly("List cost estimates"),
 			}, handle(h.listCostEstimates))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"get_cost_change", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "get_cost_change",
-				Description: tenantText("Why a month's cost moved: its change against the period before, split by service, resource, account or owner, largest first, per currency; components and residual add up to it. Needs change investigation in the plan and the viewCosts capability (“View costs”)."),
+				Description: tenantText("Why a month's cost moved: its change against the period before, split by service, resource, account or owner, largest first, per currency; components and residual add up to it. Needs change investigation in the plan and viewCosts (“View costs”)."),
 				Annotations: readOnly("Get cost change"),
 			}, handle(h.getCostChange))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_cost_movers", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_cost_movers",
-				Description: tenantText("The largest cost increases of a window against the one before, by service and by account; the last 30 days without dates. Needs change investigation in the plan and the viewCosts capability (“View costs”)."),
+				Description: tenantText("The largest cost increases of a window against the one before, by service and by account; the last 30 days without dates. Needs change investigation in the plan and viewCosts (“View costs”)."),
 				Annotations: readOnly("List cost movers"),
 			}, handle(h.listCostMovers))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"list_dimension_values", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "list_dimension_values",
-				Description: tenantText("List one grouping slot's values with their cost, such as the services or a tag key's values. Needs the viewCosts capability (“View costs”)."),
+				Description: tenantText("List one grouping slot's values with their cost, such as the services or a tag key's values. Needs viewCosts (“View costs”)."),
 				Annotations: readOnly("List dimension values"),
 			}, handle(h.listDimensionValues))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"preview_cost_report", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "preview_cost_report",
-				Description: tenantText("Run an unsaved report definition, as create_cost_report takes it, and return its data as get_cost_report_data does, with console_url to open it in the console." + dateIntervalNames + " Needs the viewCosts capability (“View costs”), and viewCostReports (“View cost reports”) for a unit cost."),
+				Description: tenantText("Run an unsaved report definition, as create_cost_report takes it, and return its data as get_cost_report_data does, with console_url to open it in the console." + dateIntervalNames + " Needs viewCosts (“View costs”), and viewCostReports (“View cost reports”) for a unit cost."),
 				Annotations: readOnly("Preview cost report"),
 			}, handle(h.previewCostReport))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"get_cost_change_tree", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "get_cost_change_tree",
-				Description: tenantText("A change as risers and fallers down one to four groupings, each value with its largest children: a saved report's, or start_date to end_date against the period before. Needs change investigation in the plan and the viewCosts capability (“View costs”). A saved report needs viewCostReports too."),
+				Description: tenantText("A change as risers and fallers down one to four groupings, each value with its largest children: a saved report's, or start_date to end_date against the period before. Needs change investigation in the plan and viewCosts (“View costs”). A saved report needs viewCostReports too."),
 				Annotations: readOnly("Get cost change tree"),
 			}, handle(h.getCostChangeTree))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"get_dashboard_widget_data", costfluent.CapabilityViewDashboards, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "get_dashboard_widget_data",
-				Description: tenantText("Read a dashboard report widget's data in the dashboard's window, as get_cost_report_data returns a report's, with console_url. Needs the viewDashboards capability (“View dashboards”) and viewCosts, and viewCostReports for a widget charting a business metric."),
+				Description: tenantText("Read a dashboard report widget's data in the dashboard's window, as get_cost_report_data returns a report's, with console_url. Needs viewDashboards (“View dashboards”) and viewCosts, and viewCostReports for a widget charting a business metric."),
 				Annotations: readOnly("Get dashboard widget data"),
 			}, handle(h.getDashboardWidgetData))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"suggest_group_by", costfluent.CapabilityViewCosts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "suggest_group_by",
-				Description: tenantText("Rank which grouping explains a month's cost change best, by the share its top three services, resources, accounts or owners hold, each with its group_by slot. Needs change investigation in the plan and the viewCosts capability (“View costs”)."),
+				Description: tenantText("Rank which grouping explains a month's cost change best, by the share its top three services, resources, accounts or owners hold, each with its group_by slot. Needs change investigation in the plan and viewCosts (“View costs”)."),
 				Annotations: readOnly("Suggest group by"),
 			}, handle(h.suggestGroupBy))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"create_annotation", costfluent.CapabilityUpdateCostReport, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "create_annotation",
-				Description: writeText("Pin a dated note to one to ten of a workspace's saved cost reports, or with whole_workspace to all of them, as a deploy or an incident is, and return it as stored. occurred_at may stand in for date. Needs the updateCostReport capability (“Update cost reports”)."),
+				Description: writeText("Pin a dated note to one to ten of a workspace's saved cost reports, or with whole_workspace to all of them, as a deploy or an incident is, and return it as stored. occurred_at may stand in for date. Needs updateCostReport (“Update cost reports”)."),
 				Annotations: changes("Create annotation", false, false),
 			}, handle(h.createAnnotation))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"create_cost_report", costfluent.CapabilityCreateCostReport, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "create_cost_report",
-				Description: writeText("Save a new cost report in a workspace, with its title, window, grouping, filter, chart and settings, and return it as stored." + dateIntervalNames + " Needs the createCostReport capability (“Create cost reports”); reading the new report back needs viewCostReports (“View cost reports”)."),
+				Description: writeText("Save a new cost report in a workspace, with its title, window, grouping, filter, chart and settings, and return it as stored." + dateIntervalNames + " Needs createCostReport (“Create cost reports”); reading the new report back needs viewCostReports (“View cost reports”)."),
 				Annotations: changes("Create cost report", false, false),
 			}, handle(h.createCostReport))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"update_cost_report", costfluent.CapabilityUpdateCostReport, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "update_cost_report",
-				Description: writeText("Change a saved cost report: only the fields given change." + dateIntervalNames + " Changing a setting first reads the report to keep the rest, which needs viewCostReports (“View cost reports”) too. Needs the updateCostReport capability (“Update cost reports”)."),
+				Description: writeText("Change a saved cost report: only the fields given change." + dateIntervalNames + " Changing a setting first reads the report to keep the rest, which needs viewCostReports (“View cost reports”) too. Needs updateCostReport (“Update cost reports”)."),
 				Annotations: changes("Update cost report", true, true),
 			}, handle(h.updateCostReport))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"create_budget", costfluent.CapabilityCreateBudget, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "create_budget",
-				Description: writeText("Create a budget in a workspace: one amount for each period of a cadence from start_date, today when omitted, over the whole workspace, a saved cost report or an allocation segment, with alert thresholds that notify the given channels. Needs the createBudget capability (“Create budgets”)."),
+				Description: writeText("Create a budget in a workspace: one amount for each period of a cadence from start_date, today when omitted, over the whole workspace, a saved cost report or an allocation segment, with alert thresholds that notify the given channels. Needs createBudget (“Create budgets”)."),
 				Annotations: changes("Create budget", false, false),
 			}, handle(h.createBudget))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"update_budget", costfluent.CapabilityUpdateBudget, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "update_budget",
-				Description: writeText("Change a budget: its name, every period's amount, the saved cost report or segment it measures, the cost amount it counts, or more alert thresholds. Only the fields given change; adding thresholds keeps every threshold the budget has, which reads the budget first and needs viewBudgets (“View budgets”) too. Needs the updateBudget capability (“Update budgets”)."),
+				Description: writeText("Change a budget: its name, every period's amount, the saved cost report or segment it measures, the cost amount it counts, or more alert thresholds. Only the fields given change; adding thresholds keeps every threshold the budget has, which reads the budget first and needs viewBudgets (“View budgets”) too. Needs updateBudget (“Update budgets”)."),
 				Annotations: changes("Update budget", true, true),
 			}, handle(h.updateBudget))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"create_cost_alert", costfluent.CapabilityManageAlerts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "create_cost_alert",
-				Description: writeText("Create a cost alert: it watches a workspace's cost, narrowed by connections and a filter, and notifies its channels when it crosses its threshold. A condition alert takes the condition: fields; it or an anomaly alert takes one group_by to fire per value. Needs the manageAlerts capability (“Manage cost alerts”); reading it back needs viewCosts (“View costs”)."),
+				Description: writeText("Create a cost alert: it watches a workspace's cost, narrowed by connections and a filter, and notifies its channels when it crosses its threshold. A condition alert takes the condition: fields; it or an anomaly alert takes one group_by to fire per value. Needs manageAlerts (“Manage cost alerts”); reading it back needs viewCosts (“View costs”)."),
 				Annotations: changes("Create cost alert", false, false),
 			}, handle(h.createCostAlert))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"update_cost_alert", costfluent.CapabilityManageAlerts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "update_cost_alert",
-				Description: writeText("Change a cost alert: only the fields given change, but a condition: field replaces the whole condition; add_app_ids reads the alert first, with viewCosts (“View costs”). Needs the manageAlerts capability (“Manage cost alerts”)."),
+				Description: writeText("Change a cost alert: only the fields given change, but a condition: field replaces the whole condition; add_app_ids reads the alert first, with viewCosts (“View costs”). Needs manageAlerts (“Manage cost alerts”)."),
 				Annotations: changes("Update cost alert", true, true),
 			}, handle(h.updateCostAlert))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"pause_cost_alert", costfluent.CapabilityManageAlerts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "pause_cost_alert",
-				Description: writeText("Stop evaluating a cost alert, so it notifies nothing until resume_cost_alert resumes it. Needs the manageAlerts capability (“Manage cost alerts”)."),
+				Description: writeText("Stop evaluating a cost alert, so it notifies nothing until resume_cost_alert resumes it. Needs manageAlerts (“Manage cost alerts”)."),
 				Annotations: changes("Pause cost alert", true, true),
 			}, handle(h.pauseCostAlert))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"resume_cost_alert", costfluent.CapabilityManageAlerts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "resume_cost_alert",
-				Description: writeText("Resume evaluating a cost alert pause_cost_alert paused. Needs the manageAlerts capability (“Manage cost alerts”)."),
+				Description: writeText("Resume evaluating a cost alert pause_cost_alert paused. Needs manageAlerts (“Manage cost alerts”)."),
 				Annotations: changes("Resume cost alert", true, true),
 			}, handle(h.resumeCostAlert))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"archive_cost_alert", costfluent.CapabilityManageAlerts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "archive_cost_alert",
-				Description: writeText("Archive a cost alert: it keeps its history, leaves the alert list and is never evaluated until restore_cost_alert brings it back. Needs the manageAlerts capability (“Manage cost alerts”)."),
+				Description: writeText("Archive a cost alert: it keeps its history, leaves the alert list and is never evaluated until restore_cost_alert brings it back. Needs manageAlerts (“Manage cost alerts”)."),
 				Annotations: changes("Archive cost alert", true, true),
 			}, handle(h.archiveCostAlert))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"restore_cost_alert", costfluent.CapabilityManageAlerts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "restore_cost_alert",
-				Description: writeText("Restore an archived cost alert, armed, so its next crossing notifies. Needs the manageAlerts capability (“Manage cost alerts”)."),
+				Description: writeText("Restore an archived cost alert, armed, so its next crossing notifies. Needs manageAlerts (“Manage cost alerts”)."),
 				Annotations: changes("Restore cost alert", true, true),
 			}, handle(h.restoreCostAlert))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"duplicate_cost_alert", costfluent.CapabilityManageAlerts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "duplicate_cost_alert",
-				Description: writeText("Create a paused copy of a cost alert, named “Copy of” it, with its threshold, scope, condition, grouping, severity and channels and none of its history. Needs the manageAlerts capability (“Manage cost alerts”) and manage access to the alert; reading the copy back needs viewCosts (“View costs”)."),
+				Description: writeText("Create a paused copy of a cost alert, named “Copy of” it, with its threshold, scope, condition, grouping, severity and channels and none of its history. Needs manageAlerts (“Manage cost alerts”) and manage access to the alert; reading the copy back needs viewCosts (“View costs”)."),
 				Annotations: changes("Duplicate cost alert", false, false),
 			}, handle(h.duplicateCostAlert))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"send_cost_alert_test", costfluent.CapabilityManageAlerts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "send_cost_alert_test",
-				Description: writeText("Send a cost alert's message to its channels now, marked a test, with its current figures; it records no firing. An alert with no channel is refused. Needs the manageAlerts capability (“Manage cost alerts”)."),
+				Description: writeText("Send a cost alert's message to its channels now, marked a test, with its current figures; it records no firing. An alert with no channel is refused. Needs manageAlerts (“Manage cost alerts”)."),
 				Annotations: changes("Send cost alert test", false, false),
 			}, handle(h.sendCostAlertTest))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"mark_cost_alert_event_expected", costfluent.CapabilityManageAlerts, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "mark_cost_alert_event_expected",
-				Description: writeText("Mark an open cost alert firing as expected: it is acknowledged, and a note (the reason given, or a default sentence) goes on the saved reports that chart the alert, which the result lists. A firing already marked is refused. Needs the manageAlerts capability (“Manage cost alerts”) and updateCostReport (“Update cost reports”)."),
+				Description: writeText("Mark an open cost alert firing as expected: it is acknowledged, and a note (the reason given, or a default sentence) goes on the saved reports that chart the alert, which the result lists. A firing already marked is refused. Needs manageAlerts (“Manage cost alerts”) and updateCostReport (“Update cost reports”)."),
 				Annotations: changes("Mark cost alert firing expected", false, true),
 			}, handle(h.markCostAlertEventExpected))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"create_dashboard", costfluent.CapabilityCreateDashboard, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "create_dashboard",
-				Description: writeText("Create an empty dashboard in a workspace with the date range and bin every widget shows, which add_dashboard_widget fills; it does not become the workspace's default." + dateIntervalNames + " Needs the createDashboard capability (“Create dashboards”); reading it back needs viewDashboards (“View dashboards”)."),
+				Description: writeText("Create an empty dashboard in a workspace with the date range and bin every widget shows, which add_dashboard_widget fills; it does not become the workspace's default." + dateIntervalNames + " Needs createDashboard (“Create dashboards”); reading it back needs viewDashboards (“View dashboards”)."),
 				Annotations: changes("Create dashboard", false, false),
 			}, handle(h.createDashboard))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"add_dashboard_widget", costfluent.CapabilityUpdateDashboard, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "add_dashboard_widget",
-				Description: writeText("Add a widget to a dashboard: a saved cost report drawn as a chart, a table or a KPI, a budget's standing, or a text widget. Without a position it goes below the widgets the dashboard has, half its width, which reads the dashboard first and needs viewDashboards (“View dashboards”) too. Needs the updateDashboard capability (“Update dashboards”), and viewCostReports (“View cost reports”) for a report or viewBudgets (“View budgets”) for a budget, which the API checks."),
+				Description: writeText("Add a widget to a dashboard: a saved cost report drawn as a chart, a table or a KPI, a budget's standing, or a text widget. Without a position it goes below the widgets the dashboard has, half its width, which reads the dashboard first and needs viewDashboards (“View dashboards”) too. Needs updateDashboard (“Update dashboards”), and viewCostReports (“View cost reports”) for a report or viewBudgets (“View budgets”) for a budget, which the API checks."),
 				Annotations: changes("Add dashboard widget", false, false),
 			}, handle(h.addDashboardWidget))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"acknowledge_anomaly", costfluent.CapabilityAcknowledgeAnomaly, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "acknowledge_anomaly",
-				Description: writeText("Mark a cost anomaly, as list_anomalies names it, as acknowledged, so it no longer counts as open. Needs the acknowledgeAnomaly capability (“Acknowledge anomalies”)."),
+				Description: writeText("Mark a cost anomaly, as list_anomalies names it, as acknowledged, so it no longer counts as open. Needs acknowledgeAnomaly (“Acknowledge anomalies”)."),
 				Annotations: changes("Acknowledge anomaly", true, true),
 			}, handle(h.acknowledgeAnomaly))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"set_savings_item_status", costfluent.CapabilityRespondToSavingsItem, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "set_savings_item_status",
-				Description: writeText("Answer a savings finding, as list_savings_items names it: accepted records that the workspace will act on an open finding, implemented that the change an accepted finding recommends was made, rejected declines an open or accepted finding with the reason given. A finding already closed is refused. Needs the respondToSavingsItem capability (“Respond to savings”)."),
+				Description: writeText("Answer a savings finding, as list_savings_items names it: accepted records that the workspace will act on an open finding, implemented that the change an accepted finding recommends was made, rejected declines an open or accepted finding with the reason given. A finding already closed is refused. Needs respondToSavingsItem (“Respond to savings”)."),
 				Annotations: changes("Set savings item status", true, true),
 			}, handle(h.setSavingsItemStatus))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"assign_savings_item_owner", costfluent.CapabilityManageSavingsItems, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "assign_savings_item_owner",
-				Description: writeText("Set who acts on a savings finding, as list_savings_items names it, replacing the owner it has, and return the finding as stored. A finding already closed is refused. Needs the manageSavingsItems capability (“Manage savings”)."),
+				Description: writeText("Set who acts on a savings finding, as list_savings_items names it, replacing the owner it has, and return the finding as stored. A finding already closed is refused. Needs manageSavingsItems (“Manage savings”)."),
 				Annotations: changes("Assign savings item owner", true, true),
 			}, handle(h.assignSavingsItemOwner))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"create_segment", costfluent.CapabilityManageCostAllocation, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "create_segment",
-				Description: writeText("Create an allocation segment in a workspace. A direct one needs all three of an owner (team_id or team_label, not both), a product and a cost_centre; with is_shared, a shared pool names none of them and takes an optional label and a split across direct segments instead. Allocation rules then send cost to it. Needs the manageCostAllocation capability (“Manage cost allocation”)."),
+				Description: writeText("Create an allocation segment in a workspace. A direct one needs all three of an owner (team_id or team_label, not both), a product and a cost_centre; with is_shared, a shared pool names none of them and takes an optional label and a split across direct segments instead. Allocation rules then send cost to it. Needs manageCostAllocation (“Manage cost allocation”)."),
 				Annotations: changes("Create segment", false, false),
 			}, handle(h.createSegment))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"update_segment", costfluent.CapabilityManageCostAllocation, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "update_segment",
-				Description: writeText("Change an allocation segment, as list_segments names it: its owner, product or cost centre, or a shared one's label or split. Only the fields given change; a new split restates every past month at once. Needs the manageCostAllocation capability (“Manage cost allocation”)."),
+				Description: writeText("Change an allocation segment, as list_segments names it: its owner, product or cost centre, or a shared one's label or split. Only the fields given change; a new split restates every past month at once. Needs manageCostAllocation (“Manage cost allocation”)."),
 				Annotations: changes("Update segment", true, true),
 			}, handle(h.updateSegment))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"create_allocation_rule", costfluent.CapabilityManageCostAllocation, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "create_allocation_rule",
-				Description: writeText("Create an allocation rule that sends the costs its filter matches to a segment. It is created disabled, a draft that moves no cost, unless is_enabled is true; preview_allocation_rule shows what it would move, and update_allocation_rule enables it. Enabling restates history at once. Needs the manageCostAllocation capability (“Manage cost allocation”)."),
+				Description: writeText("Create an allocation rule that sends the costs its filter matches to a segment. It is created disabled, a draft that moves no cost, unless is_enabled is true; preview_allocation_rule shows what it would move, and update_allocation_rule enables it. Enabling restates history at once. Needs manageCostAllocation (“Manage cost allocation”)."),
 				Annotations: changes("Create allocation rule", false, false),
 			}, handle(h.createAllocationRule))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"update_allocation_rule", costfluent.CapabilityManageCostAllocation, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "update_allocation_rule",
-				Description: writeText("Change an allocation rule, as list_allocation_rules names it, or enable or disable it. Only the fields given change: the rule is read from the workspace's list first, which needs viewCostAllocation (“View cost allocation”) too, so a change made between that read and this write is overwritten. Needs the manageCostAllocation capability (“Manage cost allocation”)."),
+				Description: writeText("Change an allocation rule, as list_allocation_rules names it, or enable or disable it. Only the fields given change: the rule is read from the workspace's list first, which needs viewCostAllocation (“View cost allocation”) too, so a change made between that read and this write is overwritten. Needs manageCostAllocation (“Manage cost allocation”)."),
 				Annotations: changes("Update allocation rule", true, true),
 			}, handle(h.updateAllocationRule))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"reorder_allocation_rules", costfluent.CapabilityManageCostAllocation, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "reorder_allocation_rules",
-				Description: writeText("Set the order a workspace's allocation rules apply in, the first claiming a cost first. rule_ids names every rule of the workspace exactly once, as list_allocation_rules names them; the order restates history at once. Needs the manageCostAllocation capability (“Manage cost allocation”)."),
+				Description: writeText("Set the order a workspace's allocation rules apply in, the first claiming a cost first. rule_ids names every rule of the workspace exactly once, as list_allocation_rules names them; the order restates history at once. Needs manageCostAllocation (“Manage cost allocation”)."),
 				Annotations: changes("Reorder allocation rules", true, true),
 			}, handle(h.reorderAllocationRules))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"create_virtual_tag", costfluent.CapabilityManageTags, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "create_virtual_tag",
-				Description: writeText("Create a virtual tag in a workspace, the definition preview_virtual_tag takes: a key whose value comes from provider tag keys, then rules, then default_value. Needs the manageTags capability (“Manage tags”); reading the new tag back needs viewTags (“View tags”)."),
+				Description: writeText("Create a virtual tag in a workspace, the definition preview_virtual_tag takes: a key whose value comes from provider tag keys, then rules, then default_value. Needs manageTags (“Manage tags”); reading the new tag back needs viewTags (“View tags”)."),
 				Annotations: changes("Create virtual tag", false, false),
 			}, handle(h.createVirtualTag))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"update_virtual_tag", costfluent.CapabilityManageTags, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "update_virtual_tag",
-				Description: writeText("Change a virtual tag, as list_virtual_tags names it: its key, description, default value or provider tag keys, or more rules after its own. Only the fields given change; adding rules keeps every rule the tag has, which reads the tag first and needs viewTags (“View tags”) too. Needs the manageTags capability (“Manage tags”)."),
+				Description: writeText("Change a virtual tag, as list_virtual_tags names it: its key, description, default value or provider tag keys, or more rules after its own. Only the fields given change; adding rules keeps every rule the tag has, which reads the tag first and needs viewTags (“View tags”) too. Needs manageTags (“Manage tags”)."),
 				Annotations: changes("Update virtual tag", true, true),
 			}, handle(h.updateVirtualTag))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"create_cost_report_subscription", costfluent.CapabilityManageCostReportSubscriptions, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "create_cost_report_subscription",
-				Description: writeText("Schedule a saved cost report's delivery to existing channels, as list_delivery_channels names them: daily, on weekdays, weekly, monthly or only on demand, at an hour of a time zone, with its day and the blocks the message holds. Needs the manageCostReportSubscriptions capability (“Manage report schedules”); reading the new subscription back needs viewCostReportSubscriptions (“View report schedules”)."),
+				Description: writeText("Schedule a saved cost report's delivery to existing channels, as list_delivery_channels names them: daily, on weekdays, weekly, monthly or only on demand, at an hour of a time zone, with its day and the blocks the message holds. Needs manageCostReportSubscriptions (“Manage report schedules”); reading the new subscription back needs viewCostReportSubscriptions (“View report schedules”)."),
 				Annotations: changes("Create report subscription", false, false),
 			}, handle(h.createCostReportSubscription))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"update_cost_report_subscription", costfluent.CapabilityManageCostReportSubscriptions, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "update_cost_report_subscription",
-				Description: writeText("Change a report subscription, as list_cost_report_subscriptions names it: its name, schedule, day, hour, time zone or blocks, or more channels. Only the fields given change; adding channels keeps every channel it has, which reads it first and needs viewCostReportSubscriptions (“View report schedules”) too. Needs the manageCostReportSubscriptions capability (“Manage report schedules”)."),
+				Description: writeText("Change a report subscription, as list_cost_report_subscriptions names it: its name, schedule, day, hour, time zone or blocks, or more channels. Only the fields given change; adding channels keeps every channel it has, which reads it first and needs viewCostReportSubscriptions (“View report schedules”) too. Needs manageCostReportSubscriptions (“Manage report schedules”)."),
 				Annotations: changes("Update report subscription", true, true),
 			}, handle(h.updateCostReportSubscription))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"activate_cost_report_subscription", costfluent.CapabilityManageCostReportSubscriptions, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "activate_cost_report_subscription",
-				Description: writeText("Resume a report subscription's scheduled deliveries. Needs the manageCostReportSubscriptions capability (“Manage report schedules”)."),
+				Description: writeText("Resume a report subscription's scheduled deliveries. Needs manageCostReportSubscriptions (“Manage report schedules”)."),
 				Annotations: changes("Activate report subscription", true, true),
 			}, handle(h.activateCostReportSubscription))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"deactivate_cost_report_subscription", costfluent.CapabilityManageCostReportSubscriptions, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "deactivate_cost_report_subscription",
-				Description: writeText("Stop a report subscription's scheduled deliveries until activate_cost_report_subscription resumes them. Needs the manageCostReportSubscriptions capability (“Manage report schedules”)."),
+				Description: writeText("Stop a report subscription's scheduled deliveries until activate_cost_report_subscription resumes them. Needs manageCostReportSubscriptions (“Manage report schedules”)."),
 				Annotations: changes("Deactivate report subscription", true, true),
 			}, handle(h.deactivateCostReportSubscription))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"send_cost_report_subscription_now", costfluent.CapabilityManageCostReportSubscriptions, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "send_cost_report_subscription_now",
-				Description: writeText("Send a report subscription once, outside its schedule, to every channel it names, paused or on demand too: it goes out within five minutes as a run of its own. Refused while an earlier send waits or when it names no channel. Sends and resends share 10 an hour per organization. Needs the manageCostReportSubscriptions capability (“Manage report schedules”)."),
+				Description: writeText("Send a report subscription once, outside its schedule, to every channel it names, paused or on demand too: it goes out within five minutes as a run of its own. Refused while an earlier send waits or when it names no channel. Sends and resends share 10 an hour per organization. Needs manageCostReportSubscriptions (“Manage report schedules”)."),
 				Annotations: changes("Send report subscription now", false, false),
 			}, handle(h.sendCostReportSubscriptionNow))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"resend_cost_report_subscription_run", costfluent.CapabilityManageCostReportSubscriptions, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "resend_cost_report_subscription_run",
-				Description: writeText("Send a run, as list_cost_report_subscription_runs names it, again: every failed delivery, or with app_ids only those channels, a channel the run never reached getting the run's own figures. Refused when nothing is left to resend. Shares send now's 10 an hour per organization. Needs the manageCostReportSubscriptions capability (“Manage report schedules”)."),
+				Description: writeText("Send a run, as list_cost_report_subscription_runs names it, again: every failed delivery, or with app_ids only those channels, a channel the run never reached getting the run's own figures. Refused when nothing is left to resend. Shares send now's 10 an hour per organization. Needs manageCostReportSubscriptions (“Manage report schedules”)."),
 				Annotations: changes("Resend report subscription run", false, false),
 			}, handle(h.resendCostReportSubscriptionRun))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"update_dashboard", costfluent.CapabilityUpdateDashboard, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "update_dashboard",
-				Description: writeText("Change a dashboard, as list_dashboards names it: its title, description, window, date grouping, tags or owner, or comparison_mode, context_group_by and amount, which change together, so one left out is cleared. Only the fields given change." + dateIntervalNames + " Needs the updateDashboard capability (“Update dashboards”)."),
+				Description: writeText("Change a dashboard, as list_dashboards names it: its title, description, window, date grouping, tags or owner, or comparison_mode, context_group_by and amount, which change together, so one left out is cleared. Only the fields given change." + dateIntervalNames + " Needs updateDashboard (“Update dashboards”)."),
 				Annotations: changes("Update dashboard", true, true),
 			}, handle(h.updateDashboard))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"update_dashboard_widget", costfluent.CapabilityUpdateDashboard, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "update_dashboard_widget",
-				Description: writeText("Change a dashboard widget, as list_dashboards names it for one dashboard: its title, how a report widget draws (chart, table or kpi), a text widget's words, a report widget's options, or its place, given as all four of column, row, width and height. Only the fields given change, but any range_ argument replaces the widget's whole range and any table_ argument its whole table, so give every member to keep. Needs the updateDashboard capability (“Update dashboards”)."),
+				Description: writeText("Change a dashboard widget, as list_dashboards names it for one dashboard: its title, how a report widget draws (chart, table or kpi), a text widget's words, a report widget's options, or its place, given as all four of column, row, width and height. Only the fields given change, but any range_ argument replaces the widget's whole range and any table_ argument its whole table, so give every member to keep. Needs updateDashboard (“Update dashboards”)."),
 				Annotations: changes("Update dashboard widget", true, true),
 			}, handle(h.updateDashboardWidget))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"set_default_dashboard", costfluent.CapabilityUpdateDashboard, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "set_default_dashboard",
-				Description: writeText("Make a dashboard the one its workspace opens on, or with is_default false stop it being that. Needs the updateDashboard capability (“Update dashboards”)."),
+				Description: writeText("Make a dashboard the one its workspace opens on, or with is_default false stop it being that. Needs updateDashboard (“Update dashboards”)."),
 				Annotations: changes("Set default dashboard", true, true),
 			}, handle(h.setDefaultDashboard))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"set_dashboard_saved_filter", costfluent.CapabilityUpdateDashboard, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "set_dashboard_saved_filter",
-				Description: writeText("Narrow every widget of a dashboard by a saved filter of its workspace, as list_saved_filters names it, or with no saved_filter_id detach the one it has; the filter itself stays. Needs the updateDashboard capability (“Update dashboards”)."),
+				Description: writeText("Narrow every widget of a dashboard by a saved filter of its workspace, as list_saved_filters names it, or with no saved_filter_id detach the one it has; the filter itself stays. Needs updateDashboard (“Update dashboards”)."),
 				Annotations: changes("Set dashboard saved filter", true, true),
 			}, handle(h.setDashboardSavedFilter))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"set_team_default_dashboard", costfluent.CapabilityManageWorkspaceAccess, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "set_team_default_dashboard",
-				Description: writeText("Set the dashboard of a workspace a team's members open after signing in, unless they chose their own, or remove it with clear. The team needs access to the workspace, and the Everyone team never has one. An organization token's write. Needs the manageWorkspaceAccess capability (“Manage workspace access”) and viewDashboards (“View dashboards”)."),
+				Description: writeText("Set the dashboard of a workspace a team's members open after signing in, unless they chose their own, or remove it with clear. The team needs access to the workspace, and the Everyone team never has one. An organization token's write. Needs manageWorkspaceAccess (“Manage workspace access”) and viewDashboards (“View dashboards”)."),
 				Annotations: changes("Set team default dashboard", true, true),
 			}, handle(h.setTeamDefaultDashboard))
-		}, writes},
+		}, writes, ofOrganization},
 		{"update_annotation", costfluent.CapabilityUpdateCostReport, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "update_annotation",
-				Description: writeText("Change a note, as list_annotations names it: its date, text or the saved reports it stands on. Only the fields given change: the note is read first with its version, which needs viewCostReports (“View cost reports”) too. A budget's or alert's note is refused, as the API answers. Needs the updateCostReport capability (“Update cost reports”)."),
+				Description: writeText("Change a note, as list_annotations names it: its date, text, category or the saved reports it stands on. Only the fields given change: the note is read first with its version, which needs viewCostReports (“View cost reports”) too. A budget's or alert's note is refused, as the API answers. Needs updateCostReport (“Update cost reports”)."),
 				Annotations: changes("Update annotation", true, true),
 			}, handle(h.updateAnnotation))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"resolve_annotation", costfluent.CapabilityUpdateCostReport, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "resolve_annotation",
-				Description: writeText("Mark a note resolved, so the charts no longer show it as open; reopen_annotation undoes it. Needs the updateCostReport capability (“Update cost reports”)."),
+				Description: writeText("Mark a note resolved, so the charts no longer show it as open; reopen_annotation undoes it. Needs updateCostReport (“Update cost reports”)."),
 				Annotations: changes("Resolve annotation", true, true),
 			}, handle(h.resolveAnnotation))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"reopen_annotation", costfluent.CapabilityUpdateCostReport, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "reopen_annotation",
-				Description: writeText("Reopen a resolved note. Needs the updateCostReport capability (“Update cost reports”)."),
+				Description: writeText("Reopen a resolved note. Needs updateCostReport (“Update cost reports”)."),
 				Annotations: changes("Reopen annotation", true, true),
 			}, handle(h.reopenAnnotation))
-		}, writes},
+		}, writes, ofWorkspace},
 		{"import_business_metric_values", costfluent.CapabilityManageBusinessMetrics, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "import_business_metric_values",
-				Description: writeText("Store a business metric's daily values, as list_business_metrics names the metric: each replaces the amount it holds for its day and labels, so sending them again changes nothing, and one refused value refuses them all. A metric a connection fills is refused. Needs the manageBusinessMetrics capability (“Manage business metrics”)."),
+				Description: writeText("Store a business metric's values, by the day or by the hour as list_business_metrics gives its granularity: each replaces the amount it holds for its day or hour and labels, so sending them again changes nothing, and one refused value refuses them all. A metric a connection fills is refused. Needs manageBusinessMetrics (“Manage business metrics”)."),
 				Annotations: changes("Import business metric values", true, true),
 			}, handle(h.importBusinessMetricValues))
-		}, writes},
+		}, writes, ofWorkspace},
 		// The docs and skills tools come last: Build serves them after the gated tools, to any token
 		// served one.
 		{"search_docs", NoCapability, func(s *mcp.Server) {
@@ -717,14 +731,14 @@ func (h *handlers) tools() []toolDef {
 				Description: docsText("Search Costfluent's documentation for how to set up and use Costfluent: connecting AWS, Azure, Google Cloud and Kubernetes, the Terraform provider, the Public API, cost reports, budgets, alerts and the rest. Returns the sections that match best, at most two of a page, each with its page title, heading, URL and an excerpt; get_doc_page reads one. The search matches words, not meaning: ask in the product's words (budget, cost report, connection), and try other words when nothing fits. Cite the URL in an answer. Pages may be up to an hour older than the site."),
 				Annotations: readOnly("Search Costfluent docs"),
 			}, handle(h.searchDocs))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"get_doc_page", NoCapability, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "get_doc_page",
 				Description: docsText("Read a page of Costfluent's documentation as markdown, by the URL search_docs returns or the page's path; a URL with a #section reads only that section. Lists every section of the page with its URL. A long page is cut at a section and says truncated, and a section's URL reads the rest. Reads only listed pages on the docs site, never another URL."),
 				Annotations: readOnly("Read a Costfluent docs page"),
 			}, handle(h.getDocPage))
-		}, reads},
+		}, reads, ofWorkspace},
 		// The skills tools follow: Costfluent's own guides, built into the server, for any token.
 		{"list_skills", NoCapability, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
@@ -732,14 +746,14 @@ func (h *handlers) tools() []toolDef {
 				Description: skillsText("List the Costfluent agent skills: step-by-step guides for cost jobs, such as investigating a cost change, checking budgets, a monthly review, building a report or dashboard, and a recipe library of ready jobs. Each has its name, what it does, whether it saves something after the user agrees, and its files. Read the one that fits a job with get_skill before starting it, and follow it."),
 				Annotations: readOnly("List agent skills"),
 			}, handle(h.listSkills))
-		}, reads},
+		}, reads, ofWorkspace},
 		{"get_skill", NoCapability, func(s *mcp.Server) {
 			mcp.AddTool(s, &mcp.Tool{
 				Name:        "get_skill",
 				Description: skillsText("Read a Costfluent agent skill as markdown: its SKILL.md, or another of its files list_skills names, such as a recipe card. Reads only the skills' own files."),
 				Annotations: readOnly("Read an agent skill"),
 			}, handle(h.getSkill))
-		}, reads},
+		}, reads, ofWorkspace},
 	}
 }
 
@@ -957,7 +971,7 @@ type CostReportSnapshotsInput struct {
 
 // CostReportSnapshots is a report's recorded months, or the one month asked for.
 type CostReportSnapshots struct {
-	Months   []costfluent.CostReportMonthSnapshotSummary `json:"months,omitempty"`
+	Months   []costfluent.CostReportMonthSnapshotSummary `json:"months,omitzero"`
 	Snapshot *costfluent.CostReportMonthSnapshot         `json:"snapshot,omitempty"`
 }
 
@@ -988,6 +1002,9 @@ func (h *handlers) getCostReportSnapshots(ctx context.Context, in CostReportSnap
 	list, err := h.client.ListCostReportMonthSnapshots(ctx, ws, in.CostReportID)
 	if err != nil {
 		return CostReportSnapshots{}, err
+	}
+	if list == nil {
+		list = []costfluent.CostReportMonthSnapshotSummary{}
 	}
 	return CostReportSnapshots{Months: list}, nil
 }
@@ -1321,7 +1338,7 @@ var errUnknownSeverity = errors.New("severity must be one of " + strings.Join(an
 type ListAnomaliesInput struct {
 	Dates
 	Severity           string `json:"severity,omitempty" jsonschema:"only anomalies of this severity: low, medium, high, critical, in any case"`
-	CloudAccountID     string `json:"cloud_account_id,omitempty" jsonschema:"only anomalies read through this Costfluent connection: its id (prv_...), the providerId an anomaly or commitment carries, not the cloud provider's account number"`
+	CloudAccountID     string `json:"cloud_account_id,omitempty" jsonschema:"only anomalies read through this connection: its id (prv_...), an anomaly's or commitment's providerId, not the cloud provider's account number"`
 	UnacknowledgedOnly bool   `json:"unacknowledged_only,omitempty" jsonschema:"true for open anomalies only"`
 	PageArg
 }
@@ -1350,9 +1367,9 @@ type ListSavingsItemsInput struct {
 	WorkspaceArg
 	SavingsItemID        string `json:"savings_item_id,omitempty" jsonschema:"only this finding, read by its ID; the filters, sort and page do not apply"`
 	Tab                  string `json:"tab,omitempty" jsonschema:"only one tab of the queue: toReview, inProgress, verified or closed; every status when omitted"`
-	Source               string `json:"source,omitempty" jsonschema:"only findings from this source, such as operator, curated, billingAnalysis, kubernetesAnalysis, awsCostOptimizationHub, azureAdvisor or gcpRecommender"`
+	Source               string `json:"source,omitempty" jsonschema:"only findings from this source, such as operator, curated, billingAnalysis, kubernetesAnalysis, awsCostOptimizationHub, awsCostExplorer, azureAdvisor, azureResourceGraph, gcpRecommender or gcpClusterRecommender"`
 	Kind                 string `json:"kind,omitempty" jsonschema:"only findings of this kind, such as rightsizing, idle, generational, storage, commitmentPurchase, extendedSupport, pricingTier, dataTransfer or other"`
-	CloudAccountID       string `json:"cloud_account_id,omitempty" jsonschema:"only findings generated through this Costfluent connection: its id (prv_...), the providerId an anomaly or commitment carries, not the cloud provider's account number"`
+	CloudAccountID       string `json:"cloud_account_id,omitempty" jsonschema:"only findings read through this connection: its id (prv_...), an anomaly's or commitment's providerId, not the cloud provider's account number"`
 	CostEstimateID       string `json:"cost_estimate_id,omitempty" jsonschema:"only findings on the resources of this cost estimate (est_...), whose resource equals, ignoring case, an id the estimate's resources were posted or applied with; another workspace's or an unknown estimate matches none"`
 	MinimumMonthlySaving string `json:"minimum_monthly_saving,omitempty" jsonschema:"only findings estimated to save at least this much a month, a decimal in each finding's own currency"`
 	Sort                 string `json:"sort,omitempty" jsonschema:"newest (the default) or largestSaving"`
@@ -1454,6 +1471,38 @@ func (h *handlers) getKubernetesEfficiency(ctx context.Context, in KubernetesEff
 	})
 }
 
+type ListBigQueryJobsInput struct {
+	RequiredDates
+	WorkspaceArg
+	LabelKey string `json:"label_key,omitempty" jsonschema:"one row per value of this job label, such as dbt's node_id"`
+	Sort     string `json:"sort,omitempty" jsonschema:"highest first: cost, the default, or intensity, slot-hours per TiB billed"`
+}
+
+func (h *handlers) listBigQueryJobs(ctx context.Context, in ListBigQueryJobsInput) (*costfluent.BigQueryJobList, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return h.client.ListBigQueryJobs(ctx, ws, &costfluent.ListBigQueryJobsOptions{
+		StartDate: in.StartDate, EndDate: in.EndDate, LabelKey: in.LabelKey, Sort: in.Sort,
+	})
+}
+
+type GetBigQueryJobInput struct {
+	Project  string `json:"project" jsonschema:"the job's project"`
+	Location string `json:"location" jsonschema:"the job's location"`
+	JobID    string `json:"job_id" jsonschema:"the job's jobId"`
+	WorkspaceArg
+}
+
+func (h *handlers) getBigQueryJob(ctx context.Context, in GetBigQueryJobInput) (*costfluent.BigQueryJobDetails, error) {
+	ws, err := h.workspace(in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return h.client.GetBigQueryJob(ctx, ws, in.Project, in.Location, in.JobID)
+}
+
 // consoleLink is where the console opens a workspace's object at path, or empty when the API names
 // no console. The console opens the workspace ws names, as the links in delivered reports do.
 func (h *handlers) consoleLink(path, id, ws string) string {
@@ -1530,24 +1579,39 @@ type ListAllocationLookupsInput struct {
 	PageArg
 }
 
-func (h *handlers) listAllocationLookups(ctx context.Context, in ListAllocationLookupsInput) (Page[costfluent.AllocationLookup], error) {
+// maxLookupEntries is the most entries of one table an answer carries, as many as the API's
+// Kubernetes read has rows: a table holds up to 10,000, which no assistant reads in one answer.
+const maxLookupEntries = 500
+
+// AllocationLookups is a page of lookup tables without their entries, or one table with its first
+// maxLookupEntries. EntriesTruncated says more were left out, of the table's own entryCount.
+type AllocationLookups struct {
+	Page[costfluent.AllocationLookup]
+	EntriesTruncated bool `json:"entries_truncated,omitempty"`
+}
+
+func (h *handlers) listAllocationLookups(ctx context.Context, in ListAllocationLookupsInput) (AllocationLookups, error) {
 	ws, err := h.workspace(in.WorkspaceID)
 	if err != nil {
-		return Page[costfluent.AllocationLookup]{}, err
+		return AllocationLookups{}, err
 	}
 	if in.LookupID != "" {
 		lookup, err := h.client.GetAllocationLookup(ctx, ws, in.LookupID)
 		if err != nil {
-			return Page[costfluent.AllocationLookup]{}, err
+			return AllocationLookups{}, err
 		}
-		return Page[costfluent.AllocationLookup]{Items: []costfluent.AllocationLookup{*lookup}}, nil
+		truncated := len(lookup.Entries) > maxLookupEntries
+		if truncated {
+			lookup.Entries = lookup.Entries[:maxLookupEntries]
+		}
+		return AllocationLookups{Page: Page[costfluent.AllocationLookup]{Items: []costfluent.AllocationLookup{*lookup}}, EntriesTruncated: truncated}, nil
 	}
 	page := pageOrFirst(in.Page)
 	resp, err := h.client.ListAllocationLookupsPage(ctx, ws, &costfluent.PageOptions{Page: page, Limit: pageSize})
 	if err != nil {
-		return Page[costfluent.AllocationLookup]{}, err
+		return AllocationLookups{}, err
 	}
-	return pageOf(resp, page), nil
+	return AllocationLookups{Page: pageOf(resp, page)}, nil
 }
 
 // allocationCostBases are the cost bases allocation coverage reads; the API takes any string and
@@ -1577,9 +1641,10 @@ func (h *handlers) getAllocationCoverage(ctx context.Context, in AllocationCover
 
 type PreviewAllocationRuleInput struct {
 	RequiredDates
-	Filter    string `json:"filter" jsonschema:"a Costfluent cost filter (CQL), such as costs.provider = 'aws' AND costs.service = 'AmazonEC2'"`
+	Filter    string `json:"filter" jsonschema:"a cost filter (CQL), such as costs.provider = 'aws' AND costs.service = 'AmazonEC2'"`
 	SegmentID string `json:"segment_id" jsonschema:"the segment it allocates them to, as list_segments names it"`
 	Priority  *int   `json:"priority,omitempty" jsonschema:"its place among the saved rules, lower first; 100 when omitted"`
+	RuleID    string `json:"rule_id,omitempty" jsonschema:"the saved rule this edits, previewed in its place"`
 	WorkspaceArg
 }
 
@@ -1595,6 +1660,7 @@ func (h *handlers) previewAllocationRule(ctx context.Context, in PreviewAllocati
 	}
 	previews, err := h.client.PreviewAllocationRule(ctx, &costfluent.PreviewAllocationRuleInput{
 		WorkspaceID: ws, StartDate: in.StartDate, EndDate: in.EndDate, Filter: in.Filter, SegmentID: in.SegmentID, Priority: in.Priority,
+		RuleID: in.RuleID,
 	})
 	if err != nil {
 		return AllocationRulePreviews{}, err
@@ -1674,7 +1740,7 @@ type VirtualTagDefinition struct {
 // VirtualTagRuleArg gives Value to every cost its filter matches.
 type VirtualTagRuleArg struct {
 	Value  string `json:"value" jsonschema:"the value it gives"`
-	Filter string `json:"filter" jsonschema:"a Costfluent cost filter (CQL), such as costs.provider = 'aws' AND costs.service = 'AmazonEC2'"`
+	Filter string `json:"filter" jsonschema:"a cost filter (CQL), such as costs.provider = 'aws' AND costs.service = 'AmazonEC2'"`
 }
 
 // VirtualTagSpellings reads each spelling as Value.
@@ -1898,6 +1964,7 @@ type PreviewCostAlertInput struct {
 	MinimumAmount    string   `json:"minimum_amount,omitempty" jsonschema:"the smallest increase a percent change must reach, a decimal"`
 	ProviderIDs      []string `json:"provider_ids,omitempty" jsonschema:"the connections (prv_...) watched; every one when omitted"`
 	FilterArg
+	SavedFilterArg
 	CostAlertConditionArgs
 	GroupingArgs
 	Severity string `json:"severity,omitempty" jsonschema:"info, warning or critical"`
@@ -1924,7 +1991,7 @@ func (h *handlers) previewCostAlert(ctx context.Context, in PreviewCostAlertInpu
 	return h.client.PreviewCostAlert(ctx, &costfluent.PreviewCostAlertInput{
 		WorkspaceID: ws, ThresholdType: in.ThresholdType, ThresholdValue: costfluent.Decimal(in.ThresholdValue),
 		ComparisonPeriod: optional(in.ComparisonPeriod), MinimumAmount: optionalDecimal(in.MinimumAmount),
-		ProviderIDs: in.ProviderIDs, Filter: optional(in.Filter), Days: in.Days,
+		ProviderIDs: in.ProviderIDs, Filter: optional(in.Filter), SavedFilterID: optional(in.SavedFilterID), Days: in.Days,
 		Condition: in.condition(), GroupBy: grouping, Severity: optional(in.Severity), Name: optional(in.Name),
 		UnitCostMetricID: optional(in.UnitCostMetricID), UnitCostLabelFilter: labels, UnitCostScale: in.UnitCostScale,
 		MessageDay: optional(in.MessageDay), AppKey: optional(in.AppKey), Amount: optional(in.Amount),
@@ -1965,7 +2032,7 @@ type CollectionStatusInput struct {
 
 // CollectionStatus is every connection's collection state, or one connection's detail.
 type CollectionStatus struct {
-	Items      []costfluent.CollectionStatus      `json:"items,omitempty"`
+	Items      []costfluent.CollectionStatus      `json:"items,omitzero"`
 	NextPage   int                                `json:"next_page,omitempty"`
 	Connection *costfluent.CollectionStatusDetail `json:"connection,omitempty"`
 }
@@ -2002,6 +2069,7 @@ func (h *handlers) listBusinessMetrics(ctx context.Context, in WorkspacePageInpu
 
 type BusinessMetricValuesInput struct {
 	BusinessMetricID string `json:"business_metric_id" jsonschema:"the business metric's ID, as list_business_metrics names it"`
+	Granularity      string `json:"granularity,omitempty" jsonschema:"hour for the UTC hours of a metric by the hour; days when omitted"`
 	Dates
 	WorkspaceArg
 	PageArg
@@ -2015,6 +2083,7 @@ func (h *handlers) listBusinessMetricValues(ctx context.Context, in BusinessMetr
 	page := pageOrFirst(in.Page)
 	resp, err := h.client.ListBusinessMetricValues(ctx, ws, in.BusinessMetricID, &costfluent.BusinessMetricValuesOptions{
 		PageOptions: costfluent.PageOptions{Page: page, Limit: pageSize}, StartDate: in.StartDate, EndDate: in.EndDate,
+		Granularity: in.Granularity,
 	})
 	if err != nil {
 		return Page[costfluent.BusinessMetricValue]{}, err
@@ -2082,7 +2151,7 @@ type CostReportSubscriptionRunsInput struct {
 
 // CostReportSubscriptionRuns is a page of a subscription's runs or, asked for one, what that run sent.
 type CostReportSubscriptionRuns struct {
-	Items    []costfluent.CostReportSubscriptionRun    `json:"items,omitempty"`
+	Items    []costfluent.CostReportSubscriptionRun    `json:"items,omitzero"`
 	NextPage int                                       `json:"next_page,omitempty"`
 	Run      *costfluent.CostReportSubscriptionPreview `json:"run,omitempty"`
 }
@@ -2286,7 +2355,7 @@ func (h *handlers) previewCostReport(ctx context.Context, in PreviewCostReportIn
 	}
 	data, err := h.client.PreviewCostReport(ctx, &costfluent.PreviewCostReportInput{
 		WorkspaceID: ws, ChartType: optional(in.ChartType), DateBin: optional(in.DateBin), DateInterval: optional(in.DateInterval),
-		StartDate: optional(in.StartDate), EndDate: optional(in.EndDate), Filter: optional(in.Filter), GroupBy: in.groupBy(),
+		StartDate: optional(in.StartDate), EndDate: optional(in.EndDate), Filter: optional(in.Filter), SavedFilterID: optional(in.SavedFilterID), GroupBy: in.groupBy(),
 		Settings: in.settings(), IncludeEstimates: in.IncludeEstimates,
 	})
 	if err != nil {
@@ -2328,7 +2397,7 @@ func (h *handlers) draftLink(ctx context.Context, ws string, def ReportDefinitio
 	for key, value := range map[string]string{
 		"interval": capitalized(interval), "from": def.StartDate, "to": def.EndDate, "granularity": capitalized(def.DateBin),
 		"chartType": capitalized(def.ChartType), "measure": def.Measure, "amount": def.Amount,
-		"comparisonMode": def.ComparisonMode, "unitCostMetric": def.UnitCostMetricID,
+		"comparisonMode": def.ComparisonMode, "unitCostMetric": def.UnitCostMetricID, "scope": def.SavedFilterID,
 	} {
 		setSearch(q, key, value)
 	}

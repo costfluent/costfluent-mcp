@@ -17,7 +17,7 @@ import (
 // A directory listing reads each tool's name and its three hints from the tools/list JSON itself:
 // an absent destructiveHint reads as true there, so a read tool must send false, not leave it out.
 func TestEveryToolCarriesTheDirectoryAnnotations(t *testing.T) {
-	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: costfluent.Capabilities()}})
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {capabilities: costfluent.Capabilities()}})
 	api.setAgentWrites(true)
 	res, err := session(t, srv.URL, tokenSecret).ListTools(context.Background(), nil)
 	if err != nil {

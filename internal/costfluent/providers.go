@@ -63,7 +63,7 @@ func (c *Client) ListProviders(ctx context.Context, opts *PageOptions) (*Provide
 		return nil, err
 	}
 
-	opts.apply(req)
+	opts.applySearch(req)
 
 	var resp ProvidersListResponse
 	if err := c.do(req, &resp); err != nil {

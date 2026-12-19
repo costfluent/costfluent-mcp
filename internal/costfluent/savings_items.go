@@ -28,7 +28,7 @@ type SavingsItem struct {
 	RejectionReason *string `json:"rejectionReason,omitempty"`
 	// VerifiedMonthlySaving is the saving a measurement confirmed, in Currency
 	VerifiedMonthlySaving *Decimal `json:"verifiedMonthlySaving,omitempty"`
-	// Source is operator, curated, billingAnalysis, kubernetesAnalysis or the provider engine that generated the finding
+	// Source is operator, curated, billingAnalysis, kubernetesAnalysis or the provider engine or API that generated the finding, such as awsCostExplorer
 	Source string `json:"source"`
 	// Kind is what a generated finding asks for; nil for an operator's
 	Kind *string `json:"kind,omitempty"`

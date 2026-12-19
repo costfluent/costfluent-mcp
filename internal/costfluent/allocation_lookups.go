@@ -76,7 +76,7 @@ type CreateAllocationLookupInput struct {
 }
 
 // UpdateAllocationLookupInput replaces a table's definition. Entries or Patterns nil keeps the
-// current ones; a non-nil list, empty included, replaces them.
+// current ones; a pointer to a list, a nil or an empty one included, replaces them.
 type UpdateAllocationLookupInput struct {
 	Name      string                     `json:"name"`
 	KeyField  string                     `json:"keyField"`
@@ -88,8 +88,8 @@ type UpdateAllocationLookupInput struct {
 }
 
 // ReplaceAllocationLookupEntriesInput is every entry a table holds after the call; an empty list
-// removes them all. Patterns nil keeps the table's patterns; a non-nil list, empty included,
-// replaces them.
+// removes them all. Patterns nil keeps the table's patterns; a pointer to a list, a nil or an empty
+// one included, replaces them.
 type ReplaceAllocationLookupEntriesInput struct {
 	Entries  []AllocationLookupEntry    `json:"entries"`
 	Patterns *[]AllocationLookupPattern `json:"patterns,omitempty"`
@@ -153,6 +153,8 @@ func (c *Client) UpdateAllocationLookup(
 	if body.Columns == nil {
 		body.Columns = []AllocationLookupColumn{}
 	}
+	body.Entries = emptyWhenNil(body.Entries)
+	body.Patterns = emptyWhenNil(body.Patterns)
 	req, err := c.newWorkspaceRequest(ctx, http.MethodPut, "/v1/allocation/lookups/"+url.PathEscape(lookupID), workspaceID, &body)
 	if err != nil {
 		return nil, err
@@ -175,6 +177,7 @@ func (c *Client) ReplaceAllocationLookupEntries(
 	if body.Entries == nil {
 		body.Entries = []AllocationLookupEntry{}
 	}
+	body.Patterns = emptyWhenNil(body.Patterns)
 	req, err := c.newWorkspaceRequest(
 		ctx, http.MethodPut, "/v1/allocation/lookups/"+url.PathEscape(lookupID)+"/entries", workspaceID, &body)
 	if err != nil {
@@ -197,4 +200,13 @@ func (c *Client) DeleteAllocationLookup(ctx context.Context, workspaceID, lookup
 	}
 	applyOptions(req, opts)
 	return c.do(req, nil)
+}
+
+// emptyWhenNil is list with a nil slice behind the pointer as an empty one: the nil one is sent as
+// null, which the API reads as keeping the list rather than removing it.
+func emptyWhenNil[T any](list *[]T) *[]T {
+	if list == nil || *list != nil {
+		return list
+	}
+	return &[]T{}
 }

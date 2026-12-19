@@ -39,6 +39,7 @@ const (
 	CostAlertComparePreviousWeek     = "previousWeek"
 	CostAlertComparePreviousMonth    = "previousMonth"
 	CostAlertCompareSameDayLastMonth = "sameDayLastMonth"
+	CostAlertComparePreviousQuarter  = "previousQuarter"
 )
 
 // What a condition's current window is held against (CostAlertCondition.Compare): nothing for a
@@ -99,9 +100,9 @@ type CostAlert struct {
 	Status                     string     `json:"status"`
 	CreatedAt                  time.Time  `json:"createdAt"`
 	UpdatedAt                  *time.Time `json:"updatedAt,omitempty"`
-	// UnitCostMetricID, UnitCostLabelFilter and UnitCostScale are a unitCostAbove alert's business
-	// metric, the label conditions choosing its values, and how many units its figure is for; nil,
-	// empty and 1 on every other type.
+	// UnitCostMetricID, UnitCostLabelFilter and UnitCostScale are the business metric a
+	// unitCostAbove alert, or a unitCost or grossMargin condition, divides by, the label conditions
+	// choosing its values, and how many units the figure is for; nil, empty and 1 on any other.
 	UnitCostMetricID    *string                  `json:"unitCostMetricId,omitempty"`
 	UnitCostLabelFilter []UnitCostLabelCondition `json:"unitCostLabelFilter,omitempty"`
 	UnitCostScale       int                      `json:"unitCostScale,omitempty"`
@@ -114,6 +115,9 @@ type CostAlert struct {
 	GroupBy *Grouping `json:"groupBy,omitempty"`
 	// Severity is info, warning or critical once set; nil reads warning.
 	Severity *string `json:"severity,omitempty"`
+	// NotEvaluatedReason is why an anomaly alert's last evaluation could not score it: tooManyRows,
+	// scopeUnresolved or filterTooLarge. Nil when it could, and on any other type.
+	NotEvaluatedReason *string `json:"notEvaluatedReason,omitempty"`
 	// ArchivedAt is when the alert was archived: kept, never evaluated, and out of the default
 	// list; nil while it is not.
 	ArchivedAt *time.Time `json:"archivedAt,omitempty"`
@@ -180,7 +184,7 @@ func (c *Client) listCostAlerts(ctx context.Context, workspaceID string, archive
 		q.Set("archived", "true")
 		req.URL.RawQuery = q.Encode()
 	}
-	opts.apply(req)
+	opts.applySearch(req)
 
 	var resp CostAlertsListResponse
 	if err := c.do(req, &resp); err != nil {
@@ -413,10 +417,10 @@ type UpdateCostAlertInput struct {
 	ClearGroupBy bool      `json:"clearGroupBy,omitempty"`
 	// Severity is info, warning or critical.
 	Severity *string `json:"severity,omitempty"`
-	// UnitCostMetricID, UnitCostLabelFilter and UnitCostScale change what a unitCost or grossMargin
-	// condition divides by; nil leaves each as it is.
+	// UnitCostMetricID, UnitCostLabelFilter and UnitCostScale change what a unitCostAbove alert, or a
+	// unitCost or grossMargin condition, divides by; nil leaves each as it is, and an empty, non-nil label filter removes it.
 	UnitCostMetricID    *string                  `json:"unitCostMetricId,omitempty"`
-	UnitCostLabelFilter []UnitCostLabelCondition `json:"unitCostLabelFilter,omitempty"`
+	UnitCostLabelFilter []UnitCostLabelCondition `json:"unitCostLabelFilter,omitzero"`
 	UnitCostScale       *int                     `json:"unitCostScale,omitempty"`
 	// SavedFilterID sets the saved filter the alert measures through on top of Filter;
 	// ClearSavedFilter removes it, and the API refuses both together.

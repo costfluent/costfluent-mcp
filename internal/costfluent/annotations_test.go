@@ -332,7 +332,7 @@ func TestCreateAnnotationOnReportsSendsNoneOfTheOptionalFields(t *testing.T) {
 }
 
 func TestUpdateAnnotationLeavesNilFieldsOutAndSendsEmptyOnesToClearThem(t *testing.T) {
-	c, got := testClient(t, stub{200, wholeWorkspaceNoteJSON}, stub{200, wholeWorkspaceNoteJSON})
+	c, got := testClient(t, stub{200, wholeWorkspaceNoteJSON}, stub{200, wholeWorkspaceNoteJSON}, stub{200, wholeWorkspaceNoteJSON})
 	ctx := context.Background()
 
 	if _, err := c.UpdateAnnotation(ctx, "ws_1", "ann_3", &UpdateAnnotationInput{
@@ -347,8 +347,13 @@ func TestUpdateAnnotationLeavesNilFieldsOutAndSendsEmptyOnesToClearThem(t *testi
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := c.UpdateAnnotation(ctx, "ws_1", "ann_3", &UpdateAnnotationInput{
+		Text: "Deployed api 2.4.1", CostReportIDs: []string{}, ClearCategory: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
 
-	for _, field := range []string{"wholeWorkspace", "tags", "url", "context", "occurredAt", "appliesTo", "category"} {
+	for _, field := range []string{"wholeWorkspace", "tags", "url", "context", "occurredAt", "appliesTo", "category", "clearCategory"} {
 		if _, sent := (*got)[0].Body[field]; sent {
 			t.Errorf("the first update sent %s; a field left nil keeps the note's", field)
 		}
@@ -368,6 +373,9 @@ func TestUpdateAnnotationLeavesNilFieldsOutAndSendsEmptyOnesToClearThem(t *testi
 	}
 	if second["category"] != "provider" {
 		t.Errorf("sent category %v", second["category"])
+	}
+	if third := (*got)[2].Body; third["clearCategory"] != true || third["category"] != nil {
+		t.Errorf("sent clearCategory %v and category %v, want the clear alone", third["clearCategory"], third["category"])
 	}
 }
 

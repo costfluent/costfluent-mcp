@@ -62,6 +62,9 @@ var contractOps = map[string]struct{ Method, Path string }{
 
 	"GetKubernetesEfficiency": {"GET", "/v1/kubernetes/efficiency"},
 
+	"ListBigQueryJobs": {"GET", "/v1/bigquery/jobs"},
+	"GetBigQueryJob":   {"GET", "/v1/bigquery/jobs/{jobId}"},
+
 	"ListSavingsItems":       {"GET", "/v1/savings-items"},
 	"ListAllSavingsItems":    {"GET", "/v1/savings-items"},
 	"GetSavingsItem":         {"GET", "/v1/savings-items/{savingsItemId}"},
@@ -177,6 +180,7 @@ var contractOps = map[string]struct{ Method, Path string }{
 	"ListExchangeRates": {"GET", "/v1/exchange-rates"},
 
 	"ListFolders":          {"GET", "/v1/folders"},
+	"ListFoldersPage":      {"GET", "/v1/folders"},
 	"GetFolder":            {"GET", "/v1/folders/{folderId}"},
 	"CreateFolder":         {"POST", "/v1/folders"},
 	"UpdateFolder":         {"PUT", "/v1/folders/{folderId}"},

@@ -10,6 +10,14 @@ import (
 type PageOptions struct {
 	Page  int `url:"page,omitempty"`
 	Limit int `url:"limit,omitempty"`
+	// Search lists only the objects whose name holds every word of it, in any order, case ignored.
+	// Only the lists that take it send it, each on its name: ListCostReportsPage, ListDashboards,
+	// ListSavedFilters, ListSavingsViews and ListFoldersPage by title (a folder also through a
+	// subfolder's), ListBudgets, ListCostAlerts, ListArchivedCostAlerts, ListBusinessMetrics,
+	// ListCostReportSubscriptions, ListWorkspaces and ListTeams by name, ListVirtualTags by key,
+	// ListProviders by display name, and ListSegmentsPage by label, team, product and cost centre.
+	// Every other list leaves it out of its request.
+	Search string `url:"search,omitempty"`
 }
 
 // Links for paginated responses (Vantage-style HATEOAS)
@@ -48,6 +56,18 @@ func (o *PageOptions) apply(req *http.Request) {
 	if o.Limit > 0 {
 		q.Set("limit", strconv.Itoa(o.Limit))
 	}
+	req.URL.RawQuery = q.Encode()
+}
+
+// applySearch is apply for a list that declares search: it sends Search too when it is set. A list
+// that does not declare it never sends it, because the API documents no such parameter there.
+func (o *PageOptions) applySearch(req *http.Request) {
+	o.apply(req)
+	if o == nil || o.Search == "" {
+		return
+	}
+	q := req.URL.Query()
+	q.Set("search", o.Search)
 	req.URL.RawQuery = q.Encode()
 }
 
@@ -90,11 +110,20 @@ func listWorkspace[T any](c *Client, ctx context.Context, path, workspaceID stri
 // listWorkspacePage reads one page of a workspace listing at path; nil page is the API's first page
 // at its default size.
 func listWorkspacePage[T any](c *Client, ctx context.Context, path, workspaceID string, page *PageOptions) (*ListResponse[T], error) {
+	return readWorkspacePage[T](c, ctx, path, workspaceID, page.apply)
+}
+
+// listSearchableWorkspacePage is listWorkspacePage for a listing that declares search.
+func listSearchableWorkspacePage[T any](c *Client, ctx context.Context, path, workspaceID string, page *PageOptions) (*ListResponse[T], error) {
+	return readWorkspacePage[T](c, ctx, path, workspaceID, page.applySearch)
+}
+
+func readWorkspacePage[T any](c *Client, ctx context.Context, path, workspaceID string, apply func(*http.Request)) (*ListResponse[T], error) {
 	req, err := c.newWorkspaceRequest(ctx, http.MethodGet, path, workspaceID, nil)
 	if err != nil {
 		return nil, err
 	}
-	page.apply(req)
+	apply(req)
 
 	var resp ListResponse[T]
 	if err := c.do(req, &resp); err != nil {

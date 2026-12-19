@@ -243,8 +243,9 @@ type UnitCostLabelCondition struct {
 // Amount, one of the Amount constants, wins over Amortize; empty is left out like a flag, and then
 // Amortize, when set, chooses effective or billed cost, except that an update keeps the report's
 // amount for the Amortize that amount reads. CountOf, sent only beside MeasureCount, is what the
-// count counts, any dimension but Segment, a Tag or VirtualTag with its key; it is taken as sent like
-// the unit cost metric, so settings without it count resources.
+// count counts, any dimension but Segment, a Tag or VirtualTag with its key; nil is left out like a
+// flag: a new report counts resources and an update that keeps the count measure keeps what the report
+// counts, so send ResourceId to return it to resources.
 type CostReportSettingsInput struct {
 	Amortize            *bool                    `json:"amortize,omitempty"`
 	Amount              string                   `json:"amount,omitempty"`
@@ -365,7 +366,7 @@ func (c *Client) ListCostReportsPage(ctx context.Context, workspaceID string, op
 		setIf(q, "folderId", opts.FolderID)
 		req.URL.RawQuery = q.Encode()
 	}
-	page.apply(req)
+	page.applySearch(req)
 
 	var resp ListResponse[CostReport]
 	if err := c.do(req, &resp); err != nil {

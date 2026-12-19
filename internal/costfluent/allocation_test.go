@@ -122,7 +122,7 @@ func TestPreviewAllocationRuleSendsTheCandidateAndReadsEachCurrency(t *testing.T
 	priority := 5
 	preview, err := c.PreviewAllocationRule(context.Background(), &PreviewAllocationRuleInput{
 		StartDate: "2026-03-01", EndDate: "2026-03-31", Filter: "costs.resource_name LIKE 'web-%'",
-		SegmentID: "seg_1", Priority: &priority,
+		SegmentID: "seg_1", Priority: &priority, RuleID: "alr_2",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +131,7 @@ func TestPreviewAllocationRuleSendsTheCandidateAndReadsEachCurrency(t *testing.T
 	wantRequest(t, g, "POST", "/v1/allocation/rules/preview")
 	for key, want := range map[string]any{
 		"workspaceId": "ws_default", "startDate": "2026-03-01", "endDate": "2026-03-31",
-		"filter": "costs.resource_name LIKE 'web-%'", "segmentId": "seg_1", "priority": float64(5),
+		"filter": "costs.resource_name LIKE 'web-%'", "segmentId": "seg_1", "priority": float64(5), "ruleId": "alr_2",
 	} {
 		wantBody(t, g, key, want)
 	}
@@ -160,6 +160,9 @@ func TestPreviewAllocationRuleLeavesAnUnsetPriorityToTheAPI(t *testing.T) {
 	wantBody(t, (*got)[0], "workspaceId", "ws_1")
 	if v, sent := (*got)[0].Body["priority"]; sent {
 		t.Errorf("sent priority %v, want the API's default", v)
+	}
+	if v, sent := (*got)[0].Body["ruleId"]; sent {
+		t.Errorf("sent ruleId %v for a new rule, want none", v)
 	}
 	if len(preview) != 0 {
 		t.Errorf("preview = %+v, want none: a rule that moves nothing in any currency", preview)

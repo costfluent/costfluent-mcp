@@ -193,7 +193,7 @@ func (c *Client) ListDashboards(ctx context.Context, workspaceID string, opts *P
 	if err != nil {
 		return nil, err
 	}
-	opts.apply(req)
+	opts.applySearch(req)
 
 	var resp DashboardsListResponse
 	if err := c.do(req, &resp); err != nil {

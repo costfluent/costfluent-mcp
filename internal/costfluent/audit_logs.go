@@ -6,15 +6,34 @@ import (
 	"time"
 )
 
+// AuditActorKind is what acted on an audit log entry.
+type AuditActorKind string
+
+const (
+	AuditActorKindMember     AuditActorKind = "member"
+	AuditActorKindAPIToken   AuditActorKind = "apiToken"
+	AuditActorKindPartner    AuditActorKind = "partner"
+	AuditActorKindCostfluent AuditActorKind = "costfluent"
+	AuditActorKindSystem     AuditActorKind = "system"
+	AuditActorKindAnonymous  AuditActorKind = "anonymous"
+)
+
 // AuditLogEntry is one event of the organization's audit log: what a member, an API token or the
 // system changed. ActorID and TargetUserID are user IDs; Metadata is the event's own JSON value as
 // encoding/json decodes it, for an object change the object before and after.
 type AuditLogEntry struct {
-	ID           string  `json:"id"`
-	EventName    string  `json:"eventName"`
-	ObjectType   *string `json:"objectType,omitempty"`
-	ActorID      *string `json:"actorId,omitempty"`
-	ActorName    *string `json:"actorName,omitempty"`
+	ID         string  `json:"id"`
+	EventName  string  `json:"eventName"`
+	ObjectType *string `json:"objectType,omitempty"`
+	ActorID    *string `json:"actorId,omitempty"`
+	ActorName  *string `json:"actorName,omitempty"`
+	// ActorKind is what acted: a member, an API token or an app signed in through OAuth, a partner's
+	// manager, Costfluent, the system or an anonymous caller. Nil on an entry recorded before the
+	// kind was stored.
+	ActorKind *AuditActorKind `json:"actorKind,omitempty"`
+	// APITokenName names the token, or the app signed in through OAuth, that acted; set only when
+	// ActorKind is AuditActorKindAPIToken.
+	APITokenName *string `json:"apiTokenName,omitempty"`
 	TargetUserID *string `json:"targetUserId,omitempty"`
 	ManagedBy    *string `json:"managedBy,omitempty"`
 	// ManagedOrganization is set on a partner's own log when one of its staff acted in an
@@ -31,9 +50,14 @@ type AuditLogEntry struct {
 // listed, and one at exactly To is not.
 type ListAuditLogsOptions struct {
 	PageOptions
-	EventName    string
-	ObjectType   string
-	ActorID      string
+	EventName  string
+	ObjectType string
+	// ObjectID is one object's ID, such as a budget's: only what was done to that object
+	ObjectID string
+	ActorID  string
+	// ActorKind lists only what that kind of actor did; an entry recorded before the kind was
+	// stored matches none but AuditActorKindPartner.
+	ActorKind    AuditActorKind
 	TargetUserID string
 	From         time.Time
 	To           time.Time
@@ -43,7 +67,8 @@ func (o *ListAuditLogsOptions) apply(req *http.Request) {
 	o.PageOptions.apply(req)
 	q := req.URL.Query()
 	for key, value := range map[string]string{
-		"eventName": o.EventName, "objectType": o.ObjectType, "actorId": o.ActorID, "targetUserId": o.TargetUserID,
+		"eventName": o.EventName, "objectType": o.ObjectType, "objectId": o.ObjectID,
+		"actorId": o.ActorID, "actorKind": string(o.ActorKind), "targetUserId": o.TargetUserID,
 	} {
 		if value != "" {
 			q.Set(key, value)

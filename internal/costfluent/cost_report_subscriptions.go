@@ -83,7 +83,7 @@ func (c *Client) ListCostReportSubscriptions(
 		q.Set("costReportId", costReportID)
 		req.URL.RawQuery = q.Encode()
 	}
-	opts.apply(req)
+	opts.applySearch(req)
 
 	var resp ListResponse[CostReportSubscription]
 	if err := c.do(req, &resp); err != nil {

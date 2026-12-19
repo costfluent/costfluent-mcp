@@ -124,7 +124,7 @@ func (c *Client) ListWorkspaces(ctx context.Context, opts *PageOptions) (*Worksp
 		return nil, err
 	}
 
-	opts.apply(req)
+	opts.applySearch(req)
 
 	var resp WorkspacesListResponse
 	if err := c.do(req, &resp); err != nil {
