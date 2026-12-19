@@ -2,7 +2,6 @@ package costfluent
 
 import (
 	"context"
-	"slices"
 	"testing"
 )
 
@@ -187,10 +186,7 @@ func TestCapabilitiesMatchTheContract(t *testing.T) {
 	wantContractValues(t, "ApiTokenCapability", Capabilities())
 }
 
-// contractOmission is a value the contract declares that the SDK leaves out on purpose, and why.
-type contractOmission struct{ value, reason string }
-
-func wantContractValues[T ~string](t *testing.T, schema string, values []T, omitted ...contractOmission) {
+func wantContractValues[T ~string](t *testing.T, schema string, values []T) {
 	t.Helper()
 	declared := loadSpec(t).Components.Schemas[schema]
 	if declared == nil {
@@ -212,30 +208,14 @@ func wantContractValues[T ~string](t *testing.T, schema string, values []T, omit
 	if len(names) != len(wire) {
 		t.Fatalf("the contract's %s declares %d values and %d names", schema, len(wire), len(names))
 	}
-	left := map[int]bool{}
-	for _, o := range omitted {
-		i := slices.Index(wire, o.value)
-		if i < 0 {
-			t.Errorf("the contract's %s no longer declares %q, which the SDK leaves out because %s; remove the omission",
-				schema, o.value, o.reason)
-			continue
-		}
-		left[i] = true
-	}
-	var want, wantNames []string
-	for i := range wire {
-		if !left[i] {
-			want, wantNames = append(want, wire[i]), append(wantNames, names[i])
-		}
-	}
-	if len(values) != len(want) {
-		t.Fatalf("SDK has %d %s values %v, the contract %d %v", len(values), schema, values, len(want), want)
+	if len(values) != len(wire) {
+		t.Fatalf("SDK has %d %s values %v, the contract %d %v", len(values), schema, values, len(wire), wire)
 	}
 	// The SDK's values are held to whichever spelling they match more of, so a list that mixes the
 	// two fails on the values spelled the other way.
-	spelled := want
-	if matching(values, wantNames) > matching(values, want) {
-		spelled = wantNames
+	spelled := wire
+	if matching(values, names) > matching(values, wire) {
+		spelled = names
 	}
 	for i, value := range values {
 		if string(value) != spelled[i] {

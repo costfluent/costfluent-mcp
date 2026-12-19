@@ -123,12 +123,15 @@ func smokeCLI(t *testing.T, token, baseURL string, docs bool) {
 		if cmd.writes {
 			continue // a Read only token is refused every write; the server's write smoke makes them
 		}
+		if cmd.organization && me.WorkspaceID != nil {
+			continue // the API takes it from an organization token alone
+		}
 		args := []string{cmd.name}
 		switch cmd.name {
 		case "list-workspaces", "get-cost-report-data", "get-cost-report-sql", "get-cost-report-snapshots", "search-docs", "get-doc-page",
 			"get-budget-grid":
 			continue // called above, and below with a report list-cost-reports or a budget list-budgets names, and with the docs
-		case "query-costs", "get-commitment-coverage", "list-change-events":
+		case "query-costs", "get-commitment-coverage", "list-change-events", "list-bigquery-jobs":
 			args = append(args, window...)
 		case "get-kubernetes-efficiency":
 			args = append(append(args, window...), "--level", "cluster")
@@ -138,10 +141,6 @@ func smokeCLI(t *testing.T, token, baseURL string, docs bool) {
 			args = append(args, "--query", "cost")
 		case "get-cost-summary":
 			args = append(args, "--date-interval", "last7Days")
-		case "get-collection-status", "get-plan-usage":
-			if me.WorkspaceID != nil {
-				continue // an organization token's read, which the API refuses a workspace token
-			}
 		case "preview-cost-alert":
 			args = append(args, "--threshold-type", "absolute", "--threshold-value", "100", "--days", "7")
 		case "translate-cost-filter":
@@ -151,16 +150,12 @@ func smokeCLI(t *testing.T, token, baseURL string, docs bool) {
 		case "trace-cost-line":
 			args = append(args, "--service-name", "Amazon EC2")
 		case "list-business-metric-values", "list-cost-alert-events", "get-dashboard-widget-data", "preview-allocation-rule",
-			"list-cost-report-subscription-runs", "preview-cost-report-subscription":
-			continue // a workspace need not hold a business metric, a cost alert, a report widget, a segment, a subscription or a channel to preview for; run_test.go calls them
+			"list-cost-report-subscription-runs", "preview-cost-report-subscription", "get-bigquery-job":
+			continue // a workspace need not hold a business metric, a cost alert, a report widget, a segment, a subscription, a channel to preview for or a BigQuery job; run_test.go calls them
 		case "preview-virtual-tag", "list-delivery-channels", "list-teams":
 			// The CLI offers every command, and these read behind manageTags and viewMembers, which a
 			// Read only token lacks; run_test.go calls them.
 			continue
-		case "list-tag-keys":
-			if me.WorkspaceID != nil {
-				continue // an organization token's read, which the API refuses a workspace token
-			}
 		case "get-cost-change", "suggest-group-by":
 			args = append(args, "--month", end.AddDate(0, -1, 0).Format("2006-01"))
 		case "list-dimension-values":

@@ -130,6 +130,8 @@ type UpdateAnnotationInput struct {
 	AppliesTo      *string                   `json:"appliesTo,omitempty"`
 	// Category is business, technical or provider; nil keeps the note's
 	Category *string `json:"category,omitempty"`
+	// ClearCategory removes the category; the API refuses it beside one
+	ClearCategory bool `json:"clearCategory,omitempty"`
 }
 
 // ListAnnotations returns one page of the workspace's annotations by date, open ones unless

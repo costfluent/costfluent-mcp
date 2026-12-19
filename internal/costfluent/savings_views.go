@@ -60,7 +60,7 @@ func (c *Client) ListSavingsViews(ctx context.Context, workspaceID string, opts 
 	if err != nil {
 		return nil, err
 	}
-	opts.apply(req)
+	opts.applySearch(req)
 
 	var resp SavingsViewList
 	if err := c.do(req, &resp); err != nil {

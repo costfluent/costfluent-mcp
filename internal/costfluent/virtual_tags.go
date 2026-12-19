@@ -51,7 +51,7 @@ func (c *Client) ListVirtualTags(ctx context.Context, workspaceID string, opts *
 	if err != nil {
 		return nil, err
 	}
-	opts.apply(req)
+	opts.applySearch(req)
 
 	var resp VirtualTagsListResponse
 	if err := c.do(req, &resp); err != nil {

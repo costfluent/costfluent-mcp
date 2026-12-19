@@ -34,6 +34,7 @@ func TestPageOptionsSetOnlyWhatIsGiven(t *testing.T) {
 		{&PageOptions{Page: 2}, "page=2"},
 		{&PageOptions{Limit: 25}, "limit=25"},
 		{&PageOptions{Page: 3, Limit: 50}, "limit=50&page=3"},
+		{&PageOptions{Page: 2, Search: "egress prod"}, "page=2"},
 	}
 	for _, tc := range cases {
 		req, _ := http.NewRequest(http.MethodGet, "https://api.example.test/v1/budgets", nil)
@@ -41,6 +42,87 @@ func TestPageOptionsSetOnlyWhatIsGiven(t *testing.T) {
 		if req.URL.RawQuery != tc.query {
 			t.Errorf("%+v: query %q, want %q", tc.opts, req.URL.RawQuery, tc.query)
 		}
+	}
+}
+
+func TestPageOptionsSearchReachesOnlyTheListsThatTakeIt(t *testing.T) {
+	cases := []struct {
+		opts  *PageOptions
+		query string
+	}{
+		{nil, ""},
+		{&PageOptions{}, ""},
+		{&PageOptions{Search: "egress prod"}, "search=egress+prod"},
+		{&PageOptions{Page: 2, Limit: 10, Search: "egress"}, "limit=10&page=2&search=egress"},
+	}
+	for _, tc := range cases {
+		req, _ := http.NewRequest(http.MethodGet, "https://api.example.test/v1/cost-reports", nil)
+		tc.opts.applySearch(req)
+		if req.URL.RawQuery != tc.query {
+			t.Errorf("%+v: query %q, want %q", tc.opts, req.URL.RawQuery, tc.query)
+		}
+	}
+}
+
+func TestSearchableListsSendTheSearch(t *testing.T) {
+	page := &PageOptions{Search: "egress prod"}
+	calls := []struct {
+		path string
+		call func(context.Context, *Client) error
+	}{
+		{"/v1/cost-reports", func(ctx context.Context, c *Client) error {
+			_, err := c.ListCostReportsPage(ctx, "ws_1", nil, page)
+			return err
+		}},
+		{"/v1/dashboards", func(ctx context.Context, c *Client) error { _, err := c.ListDashboards(ctx, "ws_1", page); return err }},
+		{"/v1/saved-filters", func(ctx context.Context, c *Client) error {
+			_, err := c.ListSavedFilters(ctx, "ws_1", page)
+			return err
+		}},
+		{"/v1/savings-views", func(ctx context.Context, c *Client) error {
+			_, err := c.ListSavingsViews(ctx, "ws_1", page)
+			return err
+		}},
+		{"/v1/folders", func(ctx context.Context, c *Client) error { _, err := c.ListFoldersPage(ctx, "ws_1", page); return err }},
+		{"/v1/budgets", func(ctx context.Context, c *Client) error { _, err := c.ListBudgets(ctx, "ws_1", page); return err }},
+		{"/v1/cost-alerts", func(ctx context.Context, c *Client) error { _, err := c.ListCostAlerts(ctx, "ws_1", page); return err }},
+		{"/v1/cost-alerts", func(ctx context.Context, c *Client) error {
+			_, err := c.ListArchivedCostAlerts(ctx, "ws_1", page)
+			return err
+		}},
+		{"/v1/business-metrics", func(ctx context.Context, c *Client) error {
+			_, err := c.ListBusinessMetrics(ctx, "ws_1", page)
+			return err
+		}},
+		{"/v1/virtual-tags", func(ctx context.Context, c *Client) error { _, err := c.ListVirtualTags(ctx, "ws_1", page); return err }},
+		{"/v1/cost-report-subscriptions", func(ctx context.Context, c *Client) error {
+			_, err := c.ListCostReportSubscriptions(ctx, "ws_1", "", page)
+			return err
+		}},
+		{"/v1/segments", func(ctx context.Context, c *Client) error {
+			_, err := c.ListSegmentsPage(ctx, "ws_1", page)
+			return err
+		}},
+		{"/v1/workspaces", func(ctx context.Context, c *Client) error { _, err := c.ListWorkspaces(ctx, page); return err }},
+		{"/v1/teams", func(ctx context.Context, c *Client) error { _, err := c.ListTeams(ctx, page); return err }},
+		{"/v1/providers", func(ctx context.Context, c *Client) error { _, err := c.ListProviders(ctx, page); return err }},
+	}
+	empty := stub{Status: http.StatusOK, Body: `{"links":{"self":""},"data":[]}`}
+	for _, tc := range calls {
+		c, got := testClient(t, empty)
+		if err := tc.call(context.Background(), c); err != nil {
+			t.Fatalf("%s: %v", tc.path, err)
+		}
+		wantRequest(t, (*got)[0], http.MethodGet, tc.path)
+		wantQuery(t, (*got)[0], "search", "egress prod")
+	}
+
+	c, got := testClient(t, empty)
+	if _, err := c.ListAllocationRulesPage(context.Background(), "ws_1", page); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := (*got)[0].Query["search"]; ok {
+		t.Errorf("allocation rules sent search %v, a parameter they do not declare", v)
 	}
 }
 

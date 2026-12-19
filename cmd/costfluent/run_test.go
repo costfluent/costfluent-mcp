@@ -71,9 +71,15 @@ func fullAPI(t *testing.T) (*fakeAPI, map[string]string) {
 	// create-dashboard and add-dashboard-widget read the dashboard back, which needs viewDashboards,
 	// a capability no tool is listed for.
 	caps := append(catalogCapabilities(), costfluent.CapabilityViewDashboards)
-	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {name: "cli", capabilities: caps, agentWrites: true}})
+	api, srv := newFakeAPI(t, map[string]token{
+		tokenSecret: {name: "cli", capabilities: caps, agentWrites: true},
+		orgSecret:   {name: "cli", org: true, capabilities: caps, agentWrites: true},
+	})
 	return api, map[string]string{"COSTFLUENT_API_TOKEN": tokenSecret, "COSTFLUENT_BASE_URL": srv.URL}
 }
+
+// orgSecret is fullAPI's organization token, which a command the API takes from no other runs with.
+const orgSecret = "cfk_org_cli-s3cr3t-never-printed"
 
 func TestEveryToolIsACommand(t *testing.T) {
 	commands, err := loadCommands()
@@ -159,6 +165,10 @@ var calls = []struct {
 	{[]string{"get-commitment-coverage", "--start-date", "2026-10-01", "--end-date", "2026-10-31"}, "/v1/commitments/coverage", `"coveragePercent": 80`},
 	{[]string{"get-kubernetes-efficiency", "--start-date", "2026-10-01", "--end-date", "2026-10-31", "--level", "cluster"},
 		"/v1/kubernetes/efficiency", `"cluster": "prod"`},
+	{[]string{"list-bigquery-jobs", "--start-date", "2026-10-01", "--end-date", "2026-10-31", "--label-key", "node_id", "--sort", "intensity"},
+		"/v1/bigquery/jobs", `"jobId": "job_1"`},
+	{[]string{"get-bigquery-job", "--project", "shop", "--location", "EU", "--job-id", "job_1"},
+		"/v1/bigquery/jobs/job_1", `"statement": "SELECT total FROM shop.orders"`},
 	{[]string{"get-workspace-context"}, "/v1/workspaces/" + ownWS, `"name": "Platform"`},
 	{[]string{"search-saved-objects", "--query", "monthly"}, "/v1/cost-reports", `"kind": "folder"`},
 	{[]string{"get-cost-summary", "--date-interval", "lastMonth"}, "/v1/costs/summary", `"totalCost": "1234.50000000"`},
@@ -252,7 +262,7 @@ var calls = []struct {
 		"/v1/dashboards/dsh_1/widgets/wdg_1", `"display": "table"`},
 	{[]string{"set-default-dashboard", "--dashboard-id", "dsh_1", "--is-default"}, "/v1/dashboards/dsh_1/default", `"isDefault": true`},
 	{[]string{"set-dashboard-saved-filter", "--dashboard-id", "dsh_1", "--saved-filter-id", "sfl_1"}, "/v1/dashboards/dsh_1/saved-filter", `"savedFilterId": "sfl_1"`},
-	{[]string{"set-team-default-dashboard", "--team-id", "team_1", "--dashboard-id", "dsh_1"}, "/v1/teams/team_1/workspaces/ws_own/default-dashboard", `"defaultDashboardId": "dsh_1"`},
+	{[]string{"set-team-default-dashboard", "--workspace-id", "ws_own", "--team-id", "team_1", "--dashboard-id", "dsh_1"}, "/v1/teams/team_1/workspaces/ws_own/default-dashboard", `"defaultDashboardId": "dsh_1"`},
 	{[]string{"update-annotation", "--annotation-id", "ann_note", "--text", "rolled back"}, "/v1/annotations/ann_note", `"text": "rolled back"`},
 	{[]string{"resolve-annotation", "--annotation-id", "ann_note"}, "/v1/annotations/ann_note/resolve", `"resolvedAt": "2026-12-10T09:00:00Z"`},
 	{[]string{"reopen-annotation", "--annotation-id", "ann_note"}, "/v1/annotations/ann_note/reopen", `"id": "ann_note"`},
@@ -261,7 +271,7 @@ var calls = []struct {
 }
 
 func TestEachCommandCallsItsTool(t *testing.T) {
-	var covered []string
+	var covered, organization []string
 	for _, c := range calls {
 		covered = append(covered, c.args[0])
 	}
@@ -270,12 +280,18 @@ func TestEachCommandCallsItsTool(t *testing.T) {
 		if e.Capability != server.NoCapability && !slices.Contains(covered, commandName(e.Name)) {
 			t.Errorf("no call case for %s", commandName(e.Name))
 		}
+		if e.Organization {
+			organization = append(organization, commandName(e.Name))
+		}
 	}
 	for _, c := range calls {
 		t.Run(c.args[0], func(t *testing.T) {
 			// Each case has its own fake API, so the cases run side by side (see invokeEach).
 			t.Parallel()
 			api, env := fullAPI(t)
+			if slices.Contains(organization, c.args[0]) {
+				env["COSTFLUENT_API_TOKEN"] = orgSecret
+			}
 			res := invoke(t, env, false, c.args...)
 			if res.code != exitOK {
 				t.Fatalf("exit %d: %s", res.code, res.stderr)
@@ -408,6 +424,9 @@ func TestAccessFailuresExit3(t *testing.T) {
 		"forbidden by the API": {map[string]string{"COSTFLUENT_API_TOKEN": tokenSecret, "COSTFLUENT_BASE_URL": srv.URL}, []string{"list-budgets", "--workspace-id", "ws_other"}, `"status":403`},
 		"write capability missing": {narrowEnv, []string{"create-budget", "--name", "x", "--currency", "USD", "--amount", "1"},
 			"lacks the createBudget capability create-budget needs; create one under Settings, API tokens carrying it"},
+		// The token carries viewMembers, but the API takes the teams from an organization token alone.
+		"an organization's command": {full, []string{"list-teams"},
+			`the API token "cli" is a workspace token, and list-teams needs an organization token; create one under Settings, API tokens`},
 		// The token carries createBudget, but its organization does not let AI agents write.
 		"writes not allowed": {full, []string{"create-budget", "--name", "x", "--currency", "USD", "--amount", "1"},
 			"create-budget creates or changes objects, which this organization does not let AI agents do; an Owner can turn on " + server.AgentWritesSetting},
@@ -450,7 +469,7 @@ func TestAccessFailuresExit3(t *testing.T) {
 			if !strings.Contains(res.stderr, tc.want) || res.stdout != "" {
 				t.Errorf("stderr %q lacks %q, or stdout %q", res.stderr, tc.want, res.stdout)
 			}
-			if name == "writes not allowed" || name == "write capability missing" {
+			if name == "writes not allowed" || name == "write capability missing" || name == "an organization's command" {
 				if api.count() != before+1 {
 					t.Errorf("%d requests, want only GET /v1/me", api.count()-before)
 				}

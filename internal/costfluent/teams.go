@@ -84,7 +84,7 @@ func (c *Client) ListTeams(ctx context.Context, opts *PageOptions) (*ListRespons
 	if err != nil {
 		return nil, err
 	}
-	opts.apply(req)
+	opts.applySearch(req)
 
 	var resp ListResponse[Team]
 	if err := c.do(req, &resp); err != nil {

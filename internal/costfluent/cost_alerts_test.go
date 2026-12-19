@@ -205,6 +205,24 @@ func TestUpdateCostAlertListsAreSentWhenNamedEvenEmpty(t *testing.T) {
 	}
 }
 
+// An update keeps the label filter it leaves out and removes it with an empty one.
+func TestUpdateCostAlertKeepsOrClearsItsUnitCostLabelFilter(t *testing.T) {
+	c, got := testClient(t, stub{200, costAlertJSON}, stub{200, costAlertJSON}, stub{200, costAlertJSON})
+	for _, filter := range [][]UnitCostLabelCondition{nil, {}, {{Key: "region", Values: []string{"eu"}}}} {
+		if _, err := c.UpdateCostAlert(context.Background(), "ws_1", "cal_1", &UpdateCostAlertInput{UnitCostLabelFilter: filter}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if value, sent := (*got)[0].Body["unitCostLabelFilter"]; sent {
+		t.Errorf("an update naming no label filter sent %v", value)
+	}
+	if labels, ok := (*got)[1].Body["unitCostLabelFilter"].([]any); !ok || len(labels) != 0 {
+		t.Errorf("clearing sent %v, want []", (*got)[1].Body["unitCostLabelFilter"])
+	}
+	wantJSON(t, (*got)[2].Body["unitCostLabelFilter"], `[{"key":"region","values":["eu"]}]`)
+}
+
 func TestAlertThresholdTypesMatchTheContract(t *testing.T) {
 	wantContractValues(t, "AlertThresholdType", []string{
 		CostAlertThresholdAbsolute, CostAlertThresholdPercentageIncrease,
@@ -218,7 +236,8 @@ func TestComparisonPeriodsMatchTheContract(t *testing.T) {
 	wantContractValues(t, "ComparisonPeriod", []string{
 		CostAlertComparePreviousDay, CostAlertComparePreviousWeek,
 		CostAlertComparePreviousMonth, CostAlertCompareSameDayLastMonth,
-	}, contractOmission{"previousQuarter", "the API refuses it until a release that reads it is on prod"})
+		CostAlertComparePreviousQuarter,
+	})
 }
 
 func TestListCostAlertEventsReadsOnePageOfAnAlertsEvents(t *testing.T) {

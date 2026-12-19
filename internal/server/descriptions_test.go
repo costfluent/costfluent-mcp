@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -39,14 +40,49 @@ func contractEnum(t *testing.T, name string) []string {
 	return append(schema.Enum, schema.Extensible...)
 }
 
+// unfolded is every name a folded list of windows stands for: last{3,7}Days is last3Days and last7Days.
+func unfolded(names []string) []string {
+	var out []string
+	for _, name := range names {
+		before, rest, folded := strings.Cut(name, "{")
+		if !folded {
+			out = append(out, name)
+			continue
+		}
+		numbers, after, _ := strings.Cut(rest, "}")
+		for number := range strings.SplitSeq(numbers, ",") {
+			out = append(out, before+number+after)
+		}
+	}
+	return out
+}
+
 // The windows date_interval lists are the ones a cost report and a dashboard take: a name the
 // contract adds is one no assistant asks for until the list has it, and a name it drops is one the
 // API refuses.
 func TestDateIntervalsAreTheContractsDateInterval(t *testing.T) {
 	want := slices.Sorted(slices.Values(contractEnum(t, "DateInterval")))
-	got := slices.Sorted(slices.Values(append(slices.Clone(dateIntervals), customInterval)))
+	got := slices.Sorted(slices.Values(append(unfolded(dateIntervals), customInterval)))
 	if !slices.Equal(got, want) {
 		t.Errorf("dateIntervals and custom are %v, the contract's DateInterval %v", got, want)
+	}
+}
+
+// Every tool that takes date_interval lists its windows itself, because a token may be served that
+// tool and none other that does.
+func TestEveryDateIntervalToolListsTheWindows(t *testing.T) {
+	taking := 0
+	for _, tool := range servedTools(t, costfluent.Capabilities(), true) {
+		if _, ok := properties(t, tool)["date_interval"]; !ok {
+			continue
+		}
+		taking++
+		if !strings.Contains(tool.Description, dateIntervalNames) {
+			t.Errorf("%s takes date_interval and does not list its windows: %q", tool.Name, tool.Description)
+		}
+	}
+	if taking == 0 {
+		t.Error("no tool takes date_interval")
 	}
 }
 
@@ -83,9 +119,17 @@ func TestInputDescriptionsListEveryValueTheContractTakes(t *testing.T) {
 		{ListSavingsItemsInput{}, "Sort", "SavingsQueueSort", nil},
 		{ListCommitmentsInput{}, "Status", "CommitmentExpiryStatus", nil},
 		{KubernetesEfficiencyInput{}, "Level", "KubernetesEfficiencyLevel", nil},
+		{ListBigQueryJobsInput{}, "Sort", "BigQueryJobSort", nil},
 		{QueryCostsInput{}, "Granularity", "DateBin", nil},
 		{QueryCostsInput{}, "Amount", "CostAmount", nil},
 		{ReportFields{}, "Amount", "CostAmount", nil},
+		{ReportFields{}, "ChartType", "ChartType", nil},
+		{CostAlertConditionArgs{}, "Measure", "CostAlertMeasure", nil},
+		{UnitCostArgs{}, "UnitCostMetricID", "CostAlertMeasure", map[string]string{
+			"cost": "it is divided by no metric", "commitmentCoverage": "it is divided by no metric",
+		}},
+		{CreateAnnotationInput{}, "Category", "AnnotationCategory", nil},
+		{UpdateAnnotationInput{}, "Category", "AnnotationCategory", nil},
 		{DashboardContextArg{}, "Amount", "CostAmount", nil},
 		{DashboardContextArg{}, "ComparisonMode", "ComparisonMode", nil},
 		{WidgetOptionsArg{}, "Palette", "ChartPalette", nil},

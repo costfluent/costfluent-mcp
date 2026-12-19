@@ -198,7 +198,7 @@ func (c *Client) ListBudgets(ctx context.Context, workspaceID string, opts *Page
 		q.Set("workspaceId", id)
 		req.URL.RawQuery = q.Encode()
 	}
-	opts.apply(req)
+	opts.applySearch(req)
 
 	var resp BudgetsListResponse
 	if err := c.do(req, &resp); err != nil {

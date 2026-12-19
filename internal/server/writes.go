@@ -50,6 +50,7 @@ type CreateAnnotationInput struct {
 	Context        []string `json:"context,omitempty" jsonschema:"up to ten key=value pairs, such as commit=3f2a9c1"`
 	OccurredAt     string   `json:"occurred_at,omitempty" jsonschema:"when it happened, RFC 3339, such as 2026-11-20T14:30:00Z"`
 	AppliesTo      string   `json:"applies_to,omitempty" jsonschema:"a whole-workspace note's scope, as a filter of in clauses on provider, service, account, tag or virtual tag"`
+	Category       string   `json:"category,omitempty" jsonschema:"what it is about: business, technical or provider"`
 }
 
 func (h *handlers) createAnnotation(ctx context.Context, in CreateAnnotationInput) (*costfluent.Annotation, error) {
@@ -77,7 +78,7 @@ func (h *handlers) createAnnotation(ctx context.Context, in CreateAnnotationInpu
 	return h.client.CreateAnnotation(ctx, &costfluent.CreateAnnotationInput{
 		WorkspaceID: ws, Date: in.Date, Text: in.Text, CostReportIDs: reports,
 		WholeWorkspace: in.WholeWorkspace, Tags: in.Tags, URL: in.URL, Context: pairs,
-		OccurredAt: occurredAt, AppliesTo: in.AppliesTo,
+		OccurredAt: occurredAt, AppliesTo: in.AppliesTo, Category: in.Category,
 	})
 }
 
@@ -98,10 +99,11 @@ func annotationContext(pairs []string) ([]costfluent.AnnotationContextEntry, err
 // ReportDefinition is a cost report's definition as a create, an update or a preview takes it. A
 // field left out is the API's default on a create or a preview and the report's own on an update.
 type ReportDefinition struct {
-	ChartType string `json:"chart_type,omitempty" jsonschema:"line, bar, stackedBar, area, pie or table; stackedBar when new"`
+	ChartType string `json:"chart_type,omitempty" jsonschema:"line, bar, stackedBar, area, pie, table or waterfall, which needs a comparison; stackedBar when new"`
 	DateBin   string `json:"date_bin,omitempty" jsonschema:"hour (UTC), day, week, month, quarter, or cumulative for a daily running total"`
 	DateRange
 	FilterArg
+	SavedFilterArg
 	GroupingArgs
 	Measure             string `json:"measure,omitempty" jsonschema:"cost, usage (consumed quantity), normalizedUsage (EC2 and RDS hours by size) or count (resources, or count_of)"`
 	CountOf             string `json:"count_of,omitempty" jsonschema:"for measure count, what to count instead of resources, written as group_by: SubAccount, Tag:<key>"`
@@ -110,9 +112,9 @@ type ReportDefinition struct {
 	IncludeCredits      *bool  `json:"include_credits,omitempty" jsonschema:"whether credits count"`
 	IncludeRefunds      *bool  `json:"include_refunds,omitempty" jsonschema:"whether refunds count"`
 	IncludeTax          *bool  `json:"include_tax,omitempty" jsonschema:"whether tax counts"`
-	IncludeEstimates    *bool  `json:"include_estimates,omitempty" jsonschema:"whether to show monthly-billed sources' unbilled days as an estimate"`
-	ShowForecast        *bool  `json:"show_forecast,omitempty" jsonschema:"whether to show a forecast"`
-	CompareToLastPeriod *bool  `json:"compare_to_last_period,omitempty" jsonschema:"whether to show a comparison"`
+	IncludeEstimates    *bool  `json:"include_estimates,omitempty" jsonschema:"show monthly-billed sources' unbilled days as an estimate"`
+	ShowForecast        *bool  `json:"show_forecast,omitempty" jsonschema:"show a forecast"`
+	CompareToLastPeriod *bool  `json:"compare_to_last_period,omitempty" jsonschema:"show a comparison"`
 	ComparisonMode      string `json:"comparison_mode,omitempty" jsonschema:"turns the comparison on with previousPeriod or samePeriodLastYear"`
 	UnitCostMetricID    string `json:"unit_cost_metric_id,omitempty" jsonschema:"a business metric to divide by, from list_business_metrics"`
 }
@@ -170,7 +172,7 @@ func (h *handlers) createCostReport(ctx context.Context, in CreateCostReportInpu
 	return h.client.CreateCostReport(ctx, &costfluent.CreateCostReportInput{
 		WorkspaceID: ws, Title: in.Title, FolderID: optional(in.FolderID), ChartType: optional(in.ChartType),
 		DateBin: optional(in.DateBin), DateInterval: optional(in.DateInterval), StartDate: optional(in.StartDate),
-		EndDate: optional(in.EndDate), Filter: optional(in.Filter), GroupBy: in.groupBy(), Settings: in.settings(),
+		EndDate: optional(in.EndDate), Filter: optional(in.Filter), SavedFilterID: optional(in.SavedFilterID), GroupBy: in.groupBy(), Settings: in.settings(),
 	})
 }
 
@@ -189,7 +191,7 @@ func (h *handlers) updateCostReport(ctx context.Context, in UpdateCostReportInpu
 	input := &costfluent.UpdateCostReportInput{
 		Title: optional(in.Title), FolderID: optional(in.FolderID), ChartType: optional(in.ChartType),
 		DateBin: optional(in.DateBin), DateInterval: optional(in.DateInterval), StartDate: optional(in.StartDate),
-		EndDate: optional(in.EndDate), Filter: optional(in.Filter), GroupBy: in.groupBy(), Settings: in.settings(),
+		EndDate: optional(in.EndDate), Filter: optional(in.Filter), SavedFilterID: optional(in.SavedFilterID), GroupBy: in.groupBy(), Settings: in.settings(),
 	}
 	if reflect.ValueOf(*input).IsZero() {
 		return nil, errNothingToChange
@@ -243,7 +245,7 @@ type CreateBudgetInput struct {
 	Amount   string `json:"amount" jsonschema:"every period's amount, a decimal, such as 5000 or 1250.50"`
 	// The first period's first day, worded as Dates words every start_date; the tool's description
 	// says what it is here.
-	StartDate       string   `json:"start_date,omitempty" jsonschema:"the first day, YYYY-MM-DD"`
+	StartDate       string   `json:"start_date,omitempty" jsonschema:"first day, YYYY-MM-DD"`
 	IntervalCount   int      `json:"interval_count,omitempty" jsonschema:"how many interval units a period lasts; 1 when omitted"`
 	IntervalUnit    string   `json:"interval_unit,omitempty" jsonschema:"day, week, month or year; month when omitted, so a quarter is 3 months"`
 	Measure         string   `json:"measure,omitempty" jsonschema:"cost (the default) or usage, which counts usage_unit on cost_report_id's rows"`
@@ -352,7 +354,7 @@ type CostAlertConditionArgs struct {
 	CompareFilter string   `json:"compare_filter,omitempty" jsonschema:"condition: CQL, with filter"`
 	Direction     string   `json:"direction,omitempty" jsonschema:"condition: rise, drop or either"`
 	By            string   `json:"by,omitempty" jsonschema:"condition: amount or percent"`
-	Measure       string   `json:"measure,omitempty" jsonschema:"condition: cost or commitmentCoverage"`
+	Measure       string   `json:"measure,omitempty" jsonschema:"condition: cost, unitCost, grossMargin or commitmentCoverage"`
 }
 
 // condition is the condition the arguments name, nil when they name none.
@@ -381,9 +383,10 @@ func alertGrouping(groupBy []string) (*costfluent.Grouping, error) {
 	}
 }
 
-// UnitCostArgs are what a unitCostAbove alert divides its cost by, as a report's unit cost takes them.
+// UnitCostArgs are what a unitCostAbove alert, or a condition on unitCost or grossMargin, divides
+// by, as a report's unit cost takes them.
 type UnitCostArgs struct {
-	UnitCostMetricID string   `json:"unit_cost_metric_id,omitempty" jsonschema:"unitCostAbove's business metric (bmt_...)"`
+	UnitCostMetricID string   `json:"unit_cost_metric_id,omitempty" jsonschema:"for unitCostAbove, unitCost and grossMargin, bmt_..."`
 	UnitCostLabels   []string `json:"unit_cost_labels,omitempty" jsonschema:"label pairs, such as region=eu"`
 	UnitCostScale    *int     `json:"unit_cost_scale,omitempty" jsonschema:"units per figure: 1, 100, 1000, 1000000 or 1000000000"`
 }
@@ -420,9 +423,10 @@ type CreateCostAlertInput struct {
 	ThresholdType    string   `json:"threshold_type" jsonschema:"absolute, percentageIncrease (over comparison_period), budgetPercentage (month to date), tagCoverageBelow, unitCostAbove (7-day cost per unit), condition or anomaly"`
 	ThresholdValue   string   `json:"threshold_value" jsonschema:"a decimal amount or percent; 0 or more for anomaly"`
 	ComparisonPeriod string   `json:"comparison_period,omitempty" jsonschema:"previousDay, previousWeek, previousMonth, sameDayLastMonth or previousQuarter"`
-	MinimumAmount    string   `json:"minimum_amount,omitempty" jsonschema:"smallest increase a percent change must reach, a decimal"`
+	MinimumAmount    string   `json:"minimum_amount,omitempty" jsonschema:"percentageIncrease: smallest increase, a decimal"`
 	ProviderIDs      []string `json:"provider_ids,omitempty" jsonschema:"connections (prv_...) watched; all when omitted"`
 	FilterArg
+	SavedFilterArg
 	AppIDs                     []string `json:"app_ids,omitempty" jsonschema:"the channels it notifies"`
 	EvaluationFrequencyMinutes *int     `json:"evaluation_frequency_minutes,omitempty" jsonschema:"minutes between evaluations; 60 when omitted"`
 	CostAlertConditionArgs
@@ -465,7 +469,7 @@ func (h *handlers) createCostAlert(ctx context.Context, in CreateCostAlertInput)
 	return h.client.CreateCostAlert(ctx, &costfluent.CreateCostAlertInput{
 		WorkspaceID: ws, Name: in.Name, ThresholdType: in.ThresholdType, ThresholdValue: costfluent.Decimal(in.ThresholdValue),
 		ComparisonPeriod: optional(in.ComparisonPeriod), MinimumAmount: optionalDecimal(in.MinimumAmount),
-		ProviderIDs: in.ProviderIDs, Filter: optional(in.Filter), AppIDs: in.AppIDs,
+		ProviderIDs: in.ProviderIDs, Filter: optional(in.Filter), SavedFilterID: optional(in.SavedFilterID), AppIDs: in.AppIDs,
 		EvaluationFrequencyMinutes: in.EvaluationFrequencyMinutes,
 		Condition:                  in.condition(), GroupBy: grouping, Severity: optional(in.Severity), Amount: optional(in.Amount),
 		UnitCostMetricID: optional(in.UnitCostMetricID), UnitCostLabelFilter: labels, UnitCostScale: in.UnitCostScale,
@@ -476,15 +480,16 @@ func (h *handlers) createCostAlert(ctx context.Context, in CreateCostAlertInput)
 var errEmptyProviders = errors.New("provider_ids names at least one connection; omit it to keep the ones the alert watches")
 
 type UpdateCostAlertInput struct {
-	CostAlertID string `json:"cost_alert_id" jsonschema:"the cost alert to change"`
+	CostAlertID string `json:"cost_alert_id" jsonschema:"the cost alert"`
 	WorkspaceArg
-	Name             string   `json:"name,omitempty" jsonschema:"the alert's new name"`
+	Name             string   `json:"name,omitempty" jsonschema:"new name"`
 	ThresholdType    string   `json:"threshold_type,omitempty" jsonschema:"absolute, percentageIncrease (over comparison_period), budgetPercentage (month to date), tagCoverageBelow, unitCostAbove (7-day cost per unit), condition or anomaly"`
 	ThresholdValue   string   `json:"threshold_value,omitempty" jsonschema:"a decimal amount or percent; 0 or more for anomaly"`
 	ComparisonPeriod string   `json:"comparison_period,omitempty" jsonschema:"previousDay, previousWeek, previousMonth, sameDayLastMonth or previousQuarter"`
-	MinimumAmount    string   `json:"minimum_amount,omitempty" jsonschema:"smallest increase a percent change must reach, a decimal; 0 removes it"`
+	MinimumAmount    string   `json:"minimum_amount,omitempty" jsonschema:"percentageIncrease: smallest increase, a decimal; 0 removes it"`
 	ProviderIDs      []string `json:"provider_ids,omitempty" jsonschema:"connections (prv_...) to watch instead, at least one"`
 	FilterArg
+	SavedFilterArg
 	AddAppIDs                  []string `json:"add_app_ids,omitempty" jsonschema:"channels added beside its own"`
 	EvaluationFrequencyMinutes *int     `json:"evaluation_frequency_minutes,omitempty" jsonschema:"minutes between evaluations"`
 	CostAlertConditionArgs
@@ -519,7 +524,7 @@ func (h *handlers) updateCostAlert(ctx context.Context, in UpdateCostAlertInput)
 	input := &costfluent.UpdateCostAlertInput{
 		Name: optional(in.Name), ThresholdType: optional(in.ThresholdType), ThresholdValue: optionalDecimal(in.ThresholdValue),
 		ComparisonPeriod: optional(in.ComparisonPeriod), MinimumAmount: optionalDecimal(in.MinimumAmount),
-		Filter: optional(in.Filter), EvaluationFrequencyMinutes: in.EvaluationFrequencyMinutes,
+		Filter: optional(in.Filter), SavedFilterID: optional(in.SavedFilterID), EvaluationFrequencyMinutes: in.EvaluationFrequencyMinutes,
 		Condition: in.condition(), GroupBy: grouping, ClearGroupBy: in.ClearGroupBy,
 		Severity: optional(in.Severity), Amount: optional(in.Amount),
 		UnitCostMetricID: optional(in.UnitCostMetricID), UnitCostLabelFilter: labels, UnitCostScale: in.UnitCostScale,
@@ -926,7 +931,7 @@ const defaultRulePriority = 100
 
 type CreateAllocationRuleInput struct {
 	Name      string `json:"name" jsonschema:"the rule's name"`
-	Filter    string `json:"filter" jsonschema:"a Costfluent cost filter (CQL), such as costs.provider = 'aws' AND costs.service = 'AmazonEC2'"`
+	Filter    string `json:"filter" jsonschema:"a cost filter (CQL), such as costs.provider = 'aws' AND costs.service = 'AmazonEC2'"`
 	SegmentID string `json:"segment_id" jsonschema:"the segment it allocates them to, as list_segments names it"`
 	Priority  *int   `json:"priority,omitempty" jsonschema:"its place among the saved rules, lower first; 100 when omitted"`
 	IsEnabled bool   `json:"is_enabled,omitempty" jsonschema:"true to move cost at once; a draft otherwise"`
@@ -950,7 +955,7 @@ func (h *handlers) createAllocationRule(ctx context.Context, in CreateAllocation
 type UpdateAllocationRuleInput struct {
 	AllocationRuleID string `json:"allocation_rule_id" jsonschema:"the rule to change, as list_allocation_rules names it"`
 	Name             string `json:"name,omitempty" jsonschema:"the rule's new name"`
-	Filter           string `json:"filter,omitempty" jsonschema:"a Costfluent cost filter (CQL), such as costs.provider = 'aws' AND costs.service = 'AmazonEC2'"`
+	Filter           string `json:"filter,omitempty" jsonschema:"a cost filter (CQL), such as costs.provider = 'aws' AND costs.service = 'AmazonEC2'"`
 	SegmentID        string `json:"segment_id,omitempty" jsonschema:"the segment it allocates to instead"`
 	Priority         *int   `json:"priority,omitempty" jsonschema:"its new place, lower first"`
 	IsEnabled        *bool  `json:"is_enabled,omitempty" jsonschema:"true to enable it, false to make it a draft again"`
@@ -1366,6 +1371,8 @@ type UpdateAnnotationInput struct {
 	Date          string   `json:"date,omitempty" jsonschema:"the day it stands on, YYYY-MM-DD"`
 	Text          string   `json:"text,omitempty" jsonschema:"the note, at most 1,000 characters"`
 	CostReportIDs []string `json:"cost_report_ids,omitempty" jsonschema:"the saved reports it stands on instead, one to ten"`
+	Category      string   `json:"category,omitempty" jsonschema:"what it is about: business, technical or provider"`
+	ClearCategory bool     `json:"clear_category,omitempty" jsonschema:"takes its category off"`
 	WorkspaceArg
 }
 
@@ -1374,7 +1381,7 @@ func (h *handlers) updateAnnotation(ctx context.Context, in UpdateAnnotationInpu
 	if err != nil {
 		return nil, err
 	}
-	if in.Date == "" && in.Text == "" && in.CostReportIDs == nil {
+	if in.Date == "" && in.Text == "" && in.CostReportIDs == nil && in.Category == "" && !in.ClearCategory {
 		return nil, errNothingToChange
 	}
 	// The PUT replaces a note's date, text and reports, so what the call does not name goes back as
@@ -1384,7 +1391,7 @@ func (h *handlers) updateAnnotation(ctx context.Context, in UpdateAnnotationInpu
 	if err != nil {
 		return nil, err
 	}
-	input := &costfluent.UpdateAnnotationInput{Date: cmp.Or(in.Date, current.Date), CostReportIDs: in.CostReportIDs}
+	input := &costfluent.UpdateAnnotationInput{Date: cmp.Or(in.Date, current.Date), CostReportIDs: in.CostReportIDs, Category: optional(in.Category), ClearCategory: in.ClearCategory}
 	if in.Text != "" {
 		input.Text = in.Text
 	} else if current.Text != nil {
@@ -1420,16 +1427,17 @@ func (h *handlers) reopenAnnotation(ctx context.Context, in AnnotationInput) (*c
 	return h.client.ReopenAnnotation(ctx, ws, in.AnnotationID)
 }
 
-// MetricValueArg is one day's value of a business metric.
+// MetricValueArg is one value of a business metric, a day's or an hour's as the metric keeps them.
 type MetricValueArg struct {
 	Date   string            `json:"date" jsonschema:"the day, YYYY-MM-DD"`
+	Hour   string            `json:"hour,omitempty" jsonschema:"only for a metric whose granularity is hour: the UTC hour on that day, such as 2026-12-01T14:00:00Z"`
 	Amount string            `json:"amount" jsonschema:"the value, a decimal such as 1250.5"`
 	Labels map[string]string `json:"labels,omitempty" jsonschema:"the metric's label values for this row"`
 }
 
 type ImportBusinessMetricValuesInput struct {
 	BusinessMetricID string           `json:"business_metric_id" jsonschema:"the metric, as list_business_metrics names it"`
-	Values           []MetricValueArg `json:"values" jsonschema:"the values, one per day and labels"`
+	Values           []MetricValueArg `json:"values" jsonschema:"the values, one per day, or hour, and labels"`
 	WorkspaceArg
 }
 
@@ -1446,7 +1454,15 @@ func (h *handlers) importBusinessMetricValues(ctx context.Context, in ImportBusi
 		if err != nil {
 			return nil, fmt.Errorf("values[%d].amount %q is no decimal: %w", i, v.Amount, err)
 		}
-		values = append(values, costfluent.BusinessMetricValue{Date: v.Date, Amount: amount, Labels: v.Labels})
+		value := costfluent.BusinessMetricValue{Date: v.Date, Amount: amount, Labels: v.Labels}
+		if v.Hour != "" {
+			hour, err := time.Parse(time.RFC3339, v.Hour)
+			if err != nil {
+				return nil, fmt.Errorf("values[%d].hour %q is no UTC hour such as 2026-12-01T14:00:00Z: %w", i, v.Hour, err)
+			}
+			value.Hour = &hour
+		}
+		values = append(values, value)
 	}
 	return h.client.ImportBusinessMetricValues(ctx, ws, in.BusinessMetricID, values)
 }

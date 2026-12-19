@@ -48,10 +48,6 @@ func TestSmokeAgainstADeployedAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if missing := unserved(tools.Tools); len(missing) > 0 {
-		t.Fatalf("the token is served %d of the tools the server declares, without %v; the Read only preset must grant every capability they need\n%s",
-			len(tools.Tools), missing, stderr)
-	}
 	if writes := servedWrites(tools.Tools); len(writes) > 0 {
 		t.Fatalf("a Read only token is served the write tools %v; smoke reads with a Read only token, writes with %s", writes, smokeWriteTokenEnv)
 	}
@@ -59,13 +55,17 @@ func TestSmokeAgainstADeployedAPI(t *testing.T) {
 	end := time.Now().UTC()
 	window := map[string]any{"start_date": end.AddDate(0, 0, -7).Format(time.DateOnly), "end_date": end.Format(time.DateOnly)}
 	var reportID, budgetID string
-	orgToken := smokeOrgToken(ctx, t, cs, tools.Tools, workspace)
+	tokenType := smokeTokenType(ctx, t, cs, tools.Tools, workspace)
+	if missing := unserved(tools.Tools, tokenType); len(missing) > 0 {
+		t.Fatalf("the token is served %d of the tools the server declares, without %v; the Read only preset must grant every capability they need\n%s",
+			len(tools.Tools), missing, stderr)
+	}
 	for _, tool := range tools.Tools {
 		args := map[string]any{}
 		switch tool.Name {
 		case "list_workspaces", "get_workspace_context":
 			continue // called above
-		case "query_costs", "get_commitment_coverage", "list_change_events", "get_allocation_coverage":
+		case "query_costs", "get_commitment_coverage", "list_change_events", "get_allocation_coverage", "list_bigquery_jobs":
 			maps.Copy(args, window)
 		case "get_cost_summary":
 			args["date_interval"] = "last7Days"
@@ -76,14 +76,10 @@ func TestSmokeAgainstADeployedAPI(t *testing.T) {
 		case "trace_cost_line":
 			args["service_name"] = "Amazon EC2"
 		case "list_business_metric_values", "list_cost_alert_events", "get_dashboard_widget_data", "preview_allocation_rule",
-			"list_cost_report_subscription_runs", "preview_cost_report_subscription":
-			continue // a workspace need not hold a business metric, a cost alert, a report widget, a segment, a subscription or a channel to preview for; the server's tests call them
+			"list_cost_report_subscription_runs", "preview_cost_report_subscription", "get_bigquery_job":
+			continue // a workspace need not hold a business metric, a cost alert, a report widget, a segment, a subscription, a channel to preview for or a BigQuery job; the server's tests call them
 		case "preview_virtual_tag":
 			args["key"] = "team"
-		case "list_tag_keys":
-			if !orgToken {
-				continue // an organization token's read, which the API refuses a workspace token
-			}
 		case "get_cost_change", "suggest_group_by":
 			args["month"] = end.AddDate(0, -1, 0).Format("2006-01")
 		case "list_dimension_values":
@@ -94,10 +90,6 @@ func TestSmokeAgainstADeployedAPI(t *testing.T) {
 		case "get_cost_change_tree":
 			maps.Copy(args, window)
 			args["group_by"] = []string{"ServiceName"}
-		case "get_collection_status", "get_plan_usage":
-			if !orgToken {
-				continue // an organization token's read, which the API refuses a workspace token
-			}
 		case "get_kubernetes_efficiency":
 			maps.Copy(args, window)
 			args["level"] = "cluster"
@@ -229,14 +221,13 @@ func smokeWorkspace(ctx context.Context, t *testing.T, cs *mcp.ClientSession, to
 	return listed.Items[0].ID
 }
 
-// smokeOrgToken calls get_workspace_context and reports whether it names an organization token.
-// It runs before the loop over the tools because tools/list answers in name order, which puts
-// get_collection_status and get_plan_usage, an organization token's reads, before it.
-func smokeOrgToken(ctx context.Context, t *testing.T, cs *mcp.ClientSession, tools []*mcp.Tool, workspace string) bool {
+// smokeTokenType calls get_workspace_context and returns the type of token it names, which decides
+// whether the organization's own tools are served. It is empty when the tool is not served.
+func smokeTokenType(ctx context.Context, t *testing.T, cs *mcp.ClientSession, tools []*mcp.Tool, workspace string) string {
 	t.Helper()
 	i := slices.IndexFunc(tools, func(tool *mcp.Tool) bool { return tool.Name == "get_workspace_context" })
 	if i < 0 {
-		return false
+		return ""
 	}
 	args := map[string]any{}
 	if workspace != "" && takes(tools[i], "workspace_id") {
@@ -252,7 +243,7 @@ func smokeOrgToken(ctx context.Context, t *testing.T, cs *mcp.ClientSession, too
 		t.Fatalf("get_workspace_context answered no token: %v\n%s", err, text)
 	}
 	t.Logf("the token is a %s token", out.Token.Type)
-	return out.Token.Type == costfluent.TokenTypeOrganization
+	return out.Token.Type
 }
 
 // takes reports whether the tool's input schema has the argument.
@@ -288,12 +279,13 @@ func smokeCall(ctx context.Context, t *testing.T, cs *mcp.ClientSession, name st
 	return text.String()
 }
 
-// unserved names each tool a Read only token is meant to reach that the served list leaves out. The
-// servers' docs and refusal tell a customer to give an assistant a Read only token, so a capability
-// the preset stops granting takes its tools away from every customer. A read behind a capability
-// the preset never held, as manageTags or viewMembers, is not expected: the server's tests call it.
-func unserved(served []*mcp.Tool) []string {
-	declared := server.ToolNames(&costfluent.Me{Capabilities: readOnlyPreset()})
+// unserved names each tool a Read only token of tokenType is meant to reach that the served list
+// leaves out. The servers' docs and refusal tell a customer to give an assistant a Read only token,
+// so a capability the preset stops granting takes its tools away from every customer. A read behind
+// a capability the preset never held, as manageTags or viewMembers, is not expected: the server's
+// tests call it.
+func unserved(served []*mcp.Tool, tokenType string) []string {
+	declared := server.ToolNames(&costfluent.Me{TokenType: tokenType, Capabilities: readOnlyPreset()})
 	return slices.DeleteFunc(declared, func(name string) bool {
 		return slices.ContainsFunc(served, func(tool *mcp.Tool) bool { return tool.Name == name })
 	})
@@ -310,8 +302,8 @@ func readOnlyPreset() []costfluent.Capability {
 // writeTools names every write tool the server declares: those a token with every capability is
 // served only once its organization lets AI agents create and change objects.
 func writeTools() []string {
-	reads := server.ToolNames(&costfluent.Me{Capabilities: costfluent.Capabilities()})
-	all := server.ToolNames(&costfluent.Me{Capabilities: costfluent.Capabilities(), AgentWritesAllowed: true})
+	reads := server.ToolNames(&costfluent.Me{TokenType: costfluent.TokenTypeOrganization, Capabilities: costfluent.Capabilities()})
+	all := server.ToolNames(&costfluent.Me{TokenType: costfluent.TokenTypeOrganization, Capabilities: costfluent.Capabilities(), AgentWritesAllowed: true})
 	return slices.DeleteFunc(all, func(name string) bool { return slices.Contains(reads, name) })
 }
 
@@ -340,16 +332,16 @@ func TestUnservedExpectsOnlyWhatTheReadOnlyPresetGrants(t *testing.T) {
 	}
 	served := func(capabilities []costfluent.Capability) []*mcp.Tool {
 		var tools []*mcp.Tool
-		for _, name := range server.ToolNames(&costfluent.Me{Capabilities: capabilities}) {
+		for _, name := range server.ToolNames(&costfluent.Me{TokenType: costfluent.TokenTypeOrganization, Capabilities: capabilities}) {
 			tools = append(tools, &mcp.Tool{Name: name})
 		}
 		return tools
 	}
-	if missing := unserved(served(preset)); len(missing) > 0 {
+	if missing := unserved(served(preset), costfluent.TokenTypeOrganization); len(missing) > 0 {
 		t.Errorf("a Read only token is served every tool its capabilities reach, yet unserved names %v", missing)
 	}
 	withoutCosts := slices.DeleteFunc(slices.Clone(preset), func(c costfluent.Capability) bool { return c == costfluent.CapabilityViewCosts })
-	if missing := unserved(served(withoutCosts)); !slices.Contains(missing, "query_costs") {
+	if missing := unserved(served(withoutCosts), costfluent.TokenTypeOrganization); !slices.Contains(missing, "query_costs") {
 		t.Errorf("a token without viewCosts leaves query_costs unserved, yet unserved names %v", missing)
 	}
 }

@@ -14,13 +14,14 @@ func TestListAnomalies(t *testing.T) {
 		"detectedAt":"2026-09-21T02:00:00Z"}]}`})
 
 	list, err := c.ListAnomalies(context.Background(), &ListAnomaliesOptions{
-		Severity: "high", UnacknowledgedOnly: true, PageOptions: PageOptions{Page: 2, Limit: 20},
+		WorkspaceID: "ws_1", Severity: "high", UnacknowledgedOnly: true, PageOptions: PageOptions{Page: 2, Limit: 20},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	g := (*got)[0]
 	wantRequest(t, g, "GET", "/v1/anomalies")
+	wantQuery(t, g, "workspaceId", "ws_1")
 	wantQuery(t, g, "severity", "high")
 	wantQuery(t, g, "unacknowledgedOnly", "true")
 	wantQuery(t, g, "page", "2")
@@ -91,5 +92,18 @@ func TestAcknowledgeAnomalySendsNoBody(t *testing.T) {
 	wantRequest(t, (*got)[0], "POST", "/v1/anomalies/anm_1/acknowledge")
 	if (*got)[0].Body != nil {
 		t.Errorf("sent body %v", (*got)[0].Body)
+	}
+}
+
+// The anomaly list reads every workspace the token reaches unless the caller names one: the
+// client's default workspace, which a workspace-scoped list falls back to, never narrows it.
+func TestListAnomaliesIgnoresTheDefaultWorkspace(t *testing.T) {
+	c, got := testClient(t, stub{200, `{"links":{"self":"https://api.test/v1/anomalies"},"data":[]}`})
+
+	if _, err := c.Workspace("ws_default").ListAnomalies(context.Background(), &ListAnomaliesOptions{Severity: "high"}); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := (*got)[0].Query["workspaceId"]; ok {
+		t.Fatalf("sent workspaceId %v, want none", v)
 	}
 }

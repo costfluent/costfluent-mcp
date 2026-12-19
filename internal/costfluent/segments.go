@@ -191,7 +191,7 @@ func (c *Client) ListSegments(ctx context.Context, workspaceID string) ([]Segmen
 // ListSegmentsPage returns one page of a workspace's allocation segments, with the links naming the
 // next.
 func (c *Client) ListSegmentsPage(ctx context.Context, workspaceID string, page *PageOptions) (*ListResponse[Segment], error) {
-	return listWorkspacePage[Segment](c, ctx, "/v1/segments", workspaceID, page)
+	return listSearchableWorkspacePage[Segment](c, ctx, "/v1/segments", workspaceID, page)
 }
 
 // CreateSegment creates an allocation segment.

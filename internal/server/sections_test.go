@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -91,6 +92,8 @@ func TestCompositeToolsReadOnlyTheSectionsTheTokenMayRead(t *testing.T) {
 		}
 	})
 
+	// The fake API ignores search, as a server older than the tool does, so the metric's unit still
+	// matches here; a server that searches matches a metric by its name alone.
 	t.Run("a search finds a word in an alert's name, an annotation's text and a metric's unit", func(t *testing.T) {
 		api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: costfluent.Capabilities()}})
 		api.override = func(w http.ResponseWriter, r *http.Request) bool {
@@ -141,6 +144,92 @@ func TestCompositeToolsReadOnlyTheSectionsTheTokenMayRead(t *testing.T) {
 			if !seen[kind] {
 				t.Errorf("no %s matched %q: %+v", kind, "in ws_own", got.Matches)
 			}
+		}
+	})
+
+	t.Run("every paged kind hands the words to the API's search", func(t *testing.T) {
+		api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: costfluent.Capabilities()}})
+		if res := call(t, session(t, srv.URL, tokenSecret), "search_saved_objects", map[string]any{"query": "Egress  PROD"}); res.IsError {
+			t.Fatalf("refused: %s", text(res))
+		}
+		for _, path := range []string{"/v1/cost-reports", "/v1/saved-filters", "/v1/dashboards", "/v1/budgets", "/v1/segments",
+			"/v1/virtual-tags", "/v1/cost-alerts", "/v1/business-metrics", "/v1/cost-report-subscriptions"} {
+			if q := api.lastQuery(path); q.Get("search") != "egress prod" {
+				t.Errorf("%s asked %v, want search=egress prod", path, q)
+			}
+		}
+		for _, path := range []string{"/v1/folders", "/v1/annotations"} {
+			if q := api.lastQuery(path); q.Has("search") {
+				t.Errorf("%s asked %v, a kind that reads its own way", path, q)
+			}
+		}
+	})
+
+	t.Run("words longer than the API's search still answer, matched by the tool alone", func(t *testing.T) {
+		paged := []string{"/v1/cost-reports", "/v1/saved-filters", "/v1/dashboards", "/v1/budgets", "/v1/segments",
+			"/v1/virtual-tags", "/v1/cost-alerts", "/v1/business-metrics", "/v1/cost-report-subscriptions"}
+		for _, tc := range []struct {
+			name, query string
+			sent        bool
+		}{
+			{"200 characters, the most the API takes", "egress " + strings.Repeat("x", 193), true},
+			{"201 characters", "egress " + strings.Repeat("x", 194), false},
+			// 199 code units but 300 bytes: the API counts UTF-16 code units, not bytes.
+			{"non-ASCII words within the limit", strings.Repeat("ü", 100) + " " + strings.Repeat("é", 98), true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: costfluent.Capabilities()}})
+				if res := call(t, session(t, srv.URL, tokenSecret), "search_saved_objects", map[string]any{"query": tc.query}); res.IsError {
+					t.Fatalf("refused: %s", text(res))
+				}
+				for _, path := range paged {
+					if q := api.lastQuery(path); q.Has("search") != tc.sent {
+						t.Errorf("%s asked %v, want search sent %v", path, q, tc.sent)
+					}
+				}
+				if q := api.lastQuery("/v1/annotations"); q.Has("text") != tc.sent {
+					t.Errorf("/v1/annotations asked %v, want text sent %v", q, tc.sent)
+				}
+			})
+		}
+	})
+
+	t.Run("a report past the 500th is found when the API searches", func(t *testing.T) {
+		api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: costfluent.Capabilities()}})
+		api.override = func(w http.ResponseWriter, r *http.Request) bool {
+			if r.URL.Path != "/v1/cost-reports" {
+				return false
+			}
+			// A workspace of 600 reports whose one match is the 501st: the API's search answers it alone,
+			// and a read without the search walks six pages of 100.
+			if r.URL.Query().Get("search") != "" {
+				reply(w, map[string]any{"links": onePage(r), "data": []map[string]any{{"id": "rpt_501", "title": "Egress prod 501"}}})
+				return true
+			}
+			page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+			var rows []map[string]any
+			for i := 1; i <= 100; i++ {
+				n := (page-1)*100 + i
+				title := "Report " + strconv.Itoa(n)
+				if n == 501 {
+					title = "Egress prod 501"
+				}
+				rows = append(rows, map[string]any{"id": "rpt_" + strconv.Itoa(n), "title": title})
+			}
+			links := map[string]any{"self": r.URL.Path}
+			if page < 6 {
+				links["next"] = r.URL.Path + "?page=" + strconv.Itoa(page+1)
+			}
+			reply(w, map[string]any{"links": links, "data": rows})
+			return true
+		}
+		res := call(t, session(t, srv.URL, tokenSecret), "search_saved_objects", map[string]any{"query": "egress prod"})
+		if res.IsError {
+			t.Fatalf("refused: %s", text(res))
+		}
+		got := structured[SearchResult](t, res.StructuredContent)
+		if !slices.ContainsFunc(got.Matches, func(m Match) bool { return m.Kind == "cost_report" && m.ID == "rpt_501" }) {
+			t.Fatalf("matches %+v, want the 501st report", got.Matches)
 		}
 	})
 
@@ -249,11 +338,11 @@ func TestGetWorkspaceContextSaysWhenTheWorkspaceHoldsSampleDataOnly(t *testing.T
 // is an organization token's read, so a workspace token is never sent to it.
 func TestCallNextSuggestsOnlyWhatTheTokenCanCall(t *testing.T) {
 	failed := "failed"
-	ctx := func(tokenType string) WorkspaceContext {
-		return WorkspaceContext{Token: TokenContext{Type: tokenType},
-			Connections: &Section[Connection]{Items: []Connection{{ID: "prv_aws", LastSyncStatus: &failed}}}}
+	failedSync := WorkspaceContext{Connections: &Section[Connection]{Items: []Connection{{ID: "prv_aws", LastSyncStatus: &failed}}}}
+	servedTo := func(tokenType string) []string {
+		return ToolNames(&costfluent.Me{TokenType: tokenType,
+			Capabilities: []costfluent.Capability{costfluent.CapabilityViewProviders, costfluent.CapabilityViewCosts}})
 	}
-	served := []string{"get_collection_status", "query_costs"}
 	tools := func(next []NextCall) []string {
 		var out []string
 		for _, n := range next {
@@ -263,17 +352,16 @@ func TestCallNextSuggestsOnlyWhatTheTokenCanCall(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name   string
-		in     WorkspaceContext
 		served []string
 		want   []string
 	}{
-		{"an organization token with a failed sync", ctx(costfluent.TokenTypeOrganization), served, []string{"get_collection_status", "query_costs"}},
-		{"a workspace token with a failed sync", ctx(costfluent.TokenTypeWorkspace), served, []string{"query_costs"}},
-		{"a tool the token is not served", ctx(costfluent.TokenTypeOrganization), []string{"query_costs"}, []string{"query_costs"}},
-		{"no tool served", ctx(costfluent.TokenTypeOrganization), nil, nil},
+		{"an organization token with a failed sync", servedTo(costfluent.TokenTypeOrganization), []string{"get_collection_status", "query_costs"}},
+		{"a workspace token with a failed sync", servedTo(costfluent.TokenTypeWorkspace), []string{"query_costs"}},
+		{"a tool the token is not served", []string{"query_costs"}, []string{"query_costs"}},
+		{"no tool served", nil, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := tools(callNext(c.in, c.served)); !slices.Equal(got, c.want) {
+			if got := tools(callNext(failedSync, c.served)); !slices.Equal(got, c.want) {
 				t.Fatalf("call_next %v, want %v", got, c.want)
 			}
 		})

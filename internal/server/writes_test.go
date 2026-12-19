@@ -31,7 +31,7 @@ type writeCase struct {
 	body                    map[string]any // fields the write's body holds, compared as JSON; nil for a write with no body
 	absent                  []string       // body fields the call left out and must not send, so the API keeps them
 	wantInOK                string
-	crossWorkspace          map[string]any
+	crossWorkspace          map[string]any // nil for an organization token's tool, which reaches every workspace
 	crossOrganization       map[string]any
 }
 
@@ -300,11 +300,10 @@ var writeCases = []writeCase{
 		crossOrganization: map[string]any{"dashboard_id": "dsh_foreign", "saved_filter_id": "sfl_1", "workspace_id": foreignWS}},
 	{name: "set_team_default_dashboard", capability: costfluent.CapabilityManageWorkspaceAccess, destructive: true, idempotent: true,
 		reads:  []costfluent.Capability{costfluent.CapabilityViewDashboards},
-		args:   map[string]any{"team_id": "team_1", "dashboard_id": "dsh_1"},
+		args:   map[string]any{"team_id": "team_1", "dashboard_id": "dsh_1", "workspace_id": ownWS},
 		method: http.MethodPut, path: "/v1/teams/team_1/workspaces/" + ownWS + "/default-dashboard",
 		body:              map[string]any{"dashboardId": "dsh_1"},
 		wantInOK:          `"defaultDashboardId":"dsh_1"`,
-		crossWorkspace:    map[string]any{"team_id": "team_1", "dashboard_id": "dsh_other", "workspace_id": otherWS},
 		crossOrganization: map[string]any{"team_id": "team_1", "dashboard_id": "dsh_foreign", "workspace_id": foreignWS}},
 	{name: "update_annotation", capability: costfluent.CapabilityUpdateCostReport, destructive: true, idempotent: true,
 		reads:  []costfluent.Capability{costfluent.CapabilityViewCostReports},
@@ -353,6 +352,15 @@ func TestUpdateAnnotationKeepsWhatItDoesNotName(t *testing.T) {
 			t.Errorf("sent %s, which the call left out and the API keeps: %v", kept, w.body)
 		}
 	}
+	// Clearing the category is a change on its own, sent as the clear and never as an empty category.
+	if res := call(t, cs, "update_annotation", map[string]any{"annotation_id": "ann_note", "clear_category": true}); res.IsError {
+		t.Fatalf("refused: %s", text(res))
+	}
+	cleared := lastWrite(t, api).body
+	holds(t, cleared, map[string]any{"text": "held text", "clearCategory": true})
+	if v, sent := cleared["category"]; sent {
+		t.Errorf("sent category %v beside its clear", v)
+	}
 	before := len(writesOf(api.received()))
 	if res := call(t, cs, "update_annotation", map[string]any{"annotation_id": "ann_note"}); !res.IsError {
 		t.Errorf("a call naming nothing to change was not refused: %s", text(res))
@@ -397,11 +405,54 @@ func TestImportBusinessMetricValuesPassesTheAPIsBound(t *testing.T) {
 	}
 }
 
+// A metric by the hour takes each value's UTC hour; a value that names none is a day's, and an hour
+// that is no instant is refused before the request, naming where it sits.
+func TestImportBusinessMetricValuesNamesTheHour(t *testing.T) {
+	api, cs := writer(t)
+	res := call(t, cs, "import_business_metric_values", map[string]any{"business_metric_id": "bm_1",
+		"values": []map[string]any{{"date": "2026-12-01", "hour": "2026-12-01T14:00:00Z", "amount": "6"}, {"date": "2026-12-01", "amount": "10"}}})
+	if res.IsError {
+		t.Fatalf("refused: %s", text(res))
+	}
+	values, ok := lastWrite(t, api).body["values"].([]any)
+	if !ok || len(values) != 2 || values[0].(map[string]any)["hour"] != "2026-12-01T14:00:00Z" {
+		t.Fatalf("sent %v, want the first value's hour", values)
+	}
+	if hour, sent := values[1].(map[string]any)["hour"]; sent {
+		t.Errorf("sent hour %v for a day's value", hour)
+	}
+
+	res = call(t, cs, "import_business_metric_values", map[string]any{"business_metric_id": "bm_1",
+		"values": []map[string]any{{"date": "2026-12-01", "hour": "14", "amount": "6"}}})
+	if !res.IsError || !strings.Contains(text(res), "values[0].hour") {
+		t.Errorf("an hour that is no instant: %s, want a refusal naming values[0].hour", text(res))
+	}
+}
+
+// A listing asks for an hourly metric's hours only when told to, and the API lists days without.
+func TestListBusinessMetricValuesAsksForTheHours(t *testing.T) {
+	api, cs := writer(t)
+	for _, granularity := range []string{"hour", ""} {
+		args := map[string]any{"business_metric_id": "bm_1"}
+		if granularity != "" {
+			args["granularity"] = granularity
+		}
+		if res := call(t, cs, "list_business_metric_values", args); res.IsError {
+			t.Fatalf("refused: %s", text(res))
+		}
+		if q := api.lastQuery("/v1/business-metrics/bm_1/values"); q.Get("granularity") != granularity {
+			t.Errorf("sent granularity %q, want %q", q.Get("granularity"), granularity)
+		}
+	}
+}
+
 // clear sends the null that removes a team's default; a call naming both a dashboard and clear, or
 // neither, is refused before any write.
 func TestSetTeamDefaultDashboardClears(t *testing.T) {
-	api, cs := writer(t)
-	if res := call(t, cs, "set_team_default_dashboard", map[string]any{"team_id": "team_1", "clear": true}); res.IsError {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {capabilities: costfluent.Capabilities()}})
+	api.setAgentWrites(true)
+	cs := session(t, srv.URL, tokenSecret)
+	if res := call(t, cs, "set_team_default_dashboard", map[string]any{"team_id": "team_1", "workspace_id": ownWS, "clear": true}); res.IsError {
 		t.Fatalf("clear refused: %s", text(res))
 	}
 	w := lastWrite(t, api)
@@ -409,7 +460,8 @@ func TestSetTeamDefaultDashboardClears(t *testing.T) {
 		t.Errorf("clear sent dashboardId %v (sent %v), want null", got, sent)
 	}
 	before := len(writesOf(api.received()))
-	for _, args := range []map[string]any{{"team_id": "team_1"}, {"team_id": "team_1", "dashboard_id": "dsh_1", "clear": true}} {
+	for _, args := range []map[string]any{{"team_id": "team_1", "workspace_id": ownWS},
+		{"team_id": "team_1", "workspace_id": ownWS, "dashboard_id": "dsh_1", "clear": true}} {
 		if res := call(t, cs, "set_team_default_dashboard", args); !res.IsError || !strings.Contains(text(res), "dashboard_id") {
 			t.Errorf("%v: %s, want a refusal naming dashboard_id", args, text(res))
 		}
@@ -648,10 +700,10 @@ func TestEachWriteTool(t *testing.T) {
 			const allowed, denied, reader = "cfk_ws_allowed", "cfk_ws_denied", "cfk_ws_reader"
 			caps := append([]costfluent.Capability{wc.capability}, wc.reads...)
 			api, srv := newFakeAPI(t, map[string]token{
-				allowed: {workspace: ownWS, capabilities: caps},
-				denied:  {workspace: ownWS, capabilities: without(costfluent.Capabilities(), wc.capability)},
+				allowed: tokenFor(wc.name, caps),
+				denied:  tokenFor(wc.name, without(costfluent.Capabilities(), wc.capability)),
 				// The allowed token and a read capability, so the server starts while it serves no write.
-				reader: {workspace: ownWS, capabilities: append(slices.Clone(caps), costfluent.CapabilityViewWorkspace)},
+				reader: tokenFor(wc.name, append(slices.Clone(caps), costfluent.CapabilityViewWorkspace)),
 			})
 
 			t.Run("allowed", func(t *testing.T) {
@@ -742,6 +794,9 @@ func TestEachWriteTool(t *testing.T) {
 			})
 
 			for name, args := range map[string]map[string]any{"cross-workspace": wc.crossWorkspace, "cross-organization": wc.crossOrganization} {
+				if args == nil && slices.Contains(organizationTools, wc.name) {
+					continue
+				}
 				t.Run(name, func(t *testing.T) {
 					api.setAgentWrites(true)
 					cs := session(t, srv.URL, allowed)
@@ -833,6 +888,26 @@ func TestEveryWriteToolSendsEachOptionalInputUnderItsOwnKey(t *testing.T) {
 		cases = append(cases, sends{name: fmt.Sprintf("update_cost_report/flags bit %d", bit), tool: "update_cost_report", args: update, want: updateWant})
 	}
 	cases = append(cases,
+		sends{name: "create_cost_report/waterfall through a saved filter", tool: "create_cost_report",
+			args: map[string]any{"title": "What moved", "chart_type": "waterfall", "comparison_mode": "previousPeriod", "saved_filter_id": "flt_prod"},
+			want: map[string]any{"title": "What moved", "chartType": "waterfall", "savedFilterId": "flt_prod",
+				"settings": map[string]any{"compareToLastPeriod": true, "comparisonMode": "previousPeriod"}}},
+		// A saved filter or a category alone is a change worth sending.
+		sends{name: "update_cost_report/saved filter", tool: "update_cost_report",
+			args: map[string]any{"cost_report_id": reportID, "saved_filter_id": "flt_prod"},
+			want: map[string]any{"savedFilterId": "flt_prod"}},
+		sends{name: "create_cost_alert/saved filter", tool: "create_cost_alert",
+			args: map[string]any{"name": "Prod", "threshold_type": "absolute", "threshold_value": "100", "saved_filter_id": "flt_prod"},
+			want: map[string]any{"name": "Prod", "thresholdType": "absolute", "savedFilterId": "flt_prod"}},
+		sends{name: "update_cost_alert/saved filter", tool: "update_cost_alert",
+			args: map[string]any{"cost_alert_id": "cal_1", "saved_filter_id": "flt_prod"},
+			want: map[string]any{"savedFilterId": "flt_prod"}},
+		sends{name: "create_annotation/category", tool: "create_annotation",
+			args: map[string]any{"date": "2026-11-02", "text": "price list changed", "cost_report_ids": []string{reportID}, "category": "provider"},
+			want: map[string]any{"text": "price list changed", "category": "provider"}},
+		sends{name: "update_annotation/category", tool: "update_annotation",
+			args: map[string]any{"annotation_id": "ann_note", "category": "technical"},
+			want: map[string]any{"category": "technical"}},
 		sends{name: "create_budget", tool: "create_budget",
 			args: map[string]any{"name": "Tokens", "currency": "USD", "amount": "5000", "start_date": "2026-12-01", "interval_count": 3,
 				"interval_unit": "month", "measure": "usage", "usage_unit": "Tokens", "cost_report_id": reportID, "segment_id": "seg_platform",
@@ -883,6 +958,14 @@ func TestEveryWriteToolSendsEachOptionalInputUnderItsOwnKey(t *testing.T) {
 				"to_date": "month", "compare": "previousPeriod", "direction": "either", "by": "percent", "measure": "cost"},
 			want: map[string]any{"severity": "info", "clearGroupBy": true,
 				"condition": map[string]any{"toDate": "month", "compare": "previousPeriod", "direction": "either", "by": "percent", "measure": "cost"}}},
+		// A condition on a unit cost or a margin divides by the same three arguments unitCostAbove does.
+		sends{name: "create_cost_alert/gross margin condition", tool: "create_cost_alert",
+			args: map[string]any{"name": "Margin drops", "threshold_type": "condition", "threshold_value": "5", "measure": "grossMargin",
+				"compare": "previousPeriod", "direction": "drop", "by": "percent", "rolling_days": 7,
+				"unit_cost_metric_id": "bmt_revenue", "unit_cost_labels": []string{"region=eu"}, "unit_cost_scale": 1},
+			want: map[string]any{"thresholdType": "condition", "thresholdValue": "5",
+				"condition":        map[string]any{"measure": "grossMargin", "compare": "previousPeriod", "direction": "drop", "by": "percent", "rollingDays": 7},
+				"unitCostMetricId": "bmt_revenue", "unitCostLabelFilter": []map[string]any{{"key": "region", "values": []string{"eu"}}}, "unitCostScale": 1}},
 		sends{name: "create_cost_alert/unit cost", tool: "create_cost_alert",
 			args: map[string]any{"name": "Cost per 1,000 requests", "threshold_type": "unitCostAbove", "threshold_value": "0.002",
 				"unit_cost_metric_id": "bmt_requests", "unit_cost_labels": []string{"region=eu", " region = us ", "tier=gold", "region=eu"},
@@ -1409,20 +1492,24 @@ func TestACreateWhoseReadBackDidNotFinishNamesTheCreatedObject(t *testing.T) {
 // Every request a tool makes carries the marker, reads included, so the API's audit log names the
 // agent whatever the tool does.
 func TestEveryReadToolRequestCarriesTheMarker(t *testing.T) {
-	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
-	cs := session(t, srv.URL, tokenSecret)
-	before := len(api.received())
-	for _, tc := range toolCases {
-		call(t, cs, tc.name, tc.args)
-	}
-	made := api.received()[before:]
-	if len(made) < len(toolCases) {
-		t.Fatalf("%d requests for %d tools", len(made), len(toolCases))
-	}
-	for _, e := range made {
-		if marker := e.header.Get(costfluent.AgentHeader); !strings.HasPrefix(marker, AgentName) {
-			t.Errorf("%s %s carries %s %q", e.method, e.path, costfluent.AgentHeader, marker)
-		}
+	for name, cases := range casesByToken() {
+		t.Run(name, func(t *testing.T) {
+			api, srv := newFakeAPI(t, map[string]token{tokenSecret: tokenFor(cases[0].name, allCapabilities)})
+			cs := session(t, srv.URL, tokenSecret)
+			before := len(api.received())
+			for _, tc := range cases {
+				call(t, cs, tc.name, tc.args)
+			}
+			made := api.received()[before:]
+			if len(made) < len(cases) {
+				t.Fatalf("%d requests for %d tools", len(made), len(cases))
+			}
+			for _, e := range made {
+				if marker := e.header.Get(costfluent.AgentHeader); !strings.HasPrefix(marker, AgentName) {
+					t.Errorf("%s %s carries %s %q", e.method, e.path, costfluent.AgentHeader, marker)
+				}
+			}
+		})
 	}
 }
 
@@ -1464,13 +1551,13 @@ func TestPreviewCostAlertAnswersTheDaysMessage(t *testing.T) {
 	}
 }
 
-// A preview on another amount sends it, as create_cost_alert would save it.
-func TestPreviewCostAlertSendsTheAmount(t *testing.T) {
+// A preview on another amount or through a saved filter sends each, as create_cost_alert would save it.
+func TestPreviewCostAlertSendsTheAmountAndTheSavedFilter(t *testing.T) {
 	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: []costfluent.Capability{costfluent.CapabilityViewCosts}}})
 	cs := session(t, srv.URL, tokenSecret)
 	before := len(api.received())
 
-	args := map[string]any{"amount": "contracted"}
+	args := map[string]any{"amount": "contracted", "saved_filter_id": "flt_prod"}
 	for k, v := range previewAlertArgs {
 		args[k] = v
 	}
@@ -1478,8 +1565,33 @@ func TestPreviewCostAlertSendsTheAmount(t *testing.T) {
 		t.Fatal(text(res))
 	}
 	sent := api.received()[before:]
-	if len(sent) != 1 || sent[0].body["amount"] != "contracted" {
-		t.Errorf("sent %+v, want one preview with amount contracted", sent)
+	if len(sent) != 1 || sent[0].body["amount"] != "contracted" || sent[0].body["savedFilterId"] != "flt_prod" {
+		t.Errorf("sent %+v, want one preview with amount contracted and the saved filter flt_prod", sent)
+	}
+}
+
+// An edit of a saved rule names it, so the API previews the edit in its place; a new rule names none.
+func TestPreviewAllocationRuleNamesTheRuleItEdits(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: []costfluent.Capability{
+		costfluent.CapabilityViewCostAllocation, costfluent.CapabilityViewCosts}}})
+	cs := session(t, srv.URL, tokenSecret)
+	before := len(api.received())
+
+	edit := map[string]any{"rule_id": "alr_1"}
+	for k, v := range previewRuleArgs {
+		edit[k] = v
+	}
+	for _, args := range []map[string]any{edit, previewRuleArgs} {
+		if res := call(t, cs, "preview_allocation_rule", args); res.IsError {
+			t.Fatal(text(res))
+		}
+	}
+	sent := api.received()[before:]
+	if len(sent) != 2 || sent[0].body["ruleId"] != "alr_1" {
+		t.Fatalf("sent %+v, want two previews, the first editing alr_1", sent)
+	}
+	if v, named := sent[1].body["ruleId"]; named {
+		t.Errorf("a new rule's preview names the rule %v, want none", v)
 	}
 }
 

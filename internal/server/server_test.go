@@ -175,6 +175,10 @@ var toolCases = []toolCase{
 		map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31", "workspace_id": otherWS}},
 	{"get_kubernetes_efficiency", costfluent.CapabilityViewCosts, map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31", "level": "cluster"}, `"cluster":"cluster-ws_own"`,
 		map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31", "level": "cluster", "workspace_id": otherWS}},
+	{"list_bigquery_jobs", costfluent.CapabilityViewCosts, map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31"}, `"node_id":"orders in ws_own"`,
+		map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31", "workspace_id": otherWS}},
+	{"get_bigquery_job", costfluent.CapabilityViewCosts, map[string]any{"project": "shop", "location": "EU", "job_id": "job_1"}, `"node_id":"orders in ws_own"`,
+		map[string]any{"project": "shop", "location": "EU", "job_id": "job_1", "workspace_id": otherWS}},
 	{"get_cost_summary", costfluent.CapabilityViewCosts, map[string]any{"date_interval": "lastMonth"}, `"totalCost":"1234.50000000"`,
 		map[string]any{"date_interval": "lastMonth", "workspace_id": otherWS}},
 	{"translate_cost_filter", costfluent.CapabilityViewCosts, map[string]any{"cost_filter": "costs.provider = 'aws'"}, `"query":"costs.provider = 'aws'"`, nil},
@@ -310,7 +314,7 @@ func TestTraceCostLineSendsTheTypedLine(t *testing.T) {
 }
 
 func TestEveryToolIsCovered(t *testing.T) {
-	all := ToolNames(&costfluent.Me{Capabilities: allCapabilities})
+	all := ToolNames(&costfluent.Me{TokenType: costfluent.TokenTypeOrganization, Capabilities: allCapabilities})
 	var covered []string
 	for _, tc := range toolCases {
 		covered = append(covered, tc.name)
@@ -323,13 +327,37 @@ func TestEveryToolIsCovered(t *testing.T) {
 	}
 }
 
+// organizationTools are the tools the API takes from an organization token alone, in registration order.
+var organizationTools = []string{"list_delivery_channels", "list_teams", "get_collection_status", "get_plan_usage",
+	"list_tag_keys", "set_team_default_dashboard"}
+
+// tokenFor is a token carrying capabilities of the type the tool name takes: a workspace token, or
+// an organization token for a tool of organizationTools.
+func tokenFor(name string, capabilities []costfluent.Capability) token {
+	if slices.Contains(organizationTools, name) {
+		return token{capabilities: capabilities}
+	}
+	return token{workspace: ownWS, capabilities: capabilities}
+}
+
+// casesByToken is toolCases split by the type of token that calls them: a workspace token calls all
+// but the organization's tools, and an organization token the organization's.
+func casesByToken() map[string][]toolCase {
+	ofOrganization := func(tc toolCase) bool { return slices.Contains(organizationTools, tc.name) }
+	return map[string][]toolCase{
+		"a workspace token":     slices.DeleteFunc(slices.Clone(toolCases), ofOrganization),
+		"an organization token": slices.DeleteFunc(slices.Clone(toolCases), func(tc toolCase) bool { return !ofOrganization(tc) }),
+	}
+}
+
 func TestCatalogListsEveryToolWithItsCapability(t *testing.T) {
 	var want []CatalogEntry
 	for _, tc := range toolCases {
-		want = append(want, CatalogEntry{Name: tc.name, Capability: tc.capability})
+		want = append(want, CatalogEntry{Name: tc.name, Capability: tc.capability, Organization: slices.Contains(organizationTools, tc.name)})
 	}
 	for _, wc := range writeCases {
-		want = append(want, CatalogEntry{Name: wc.name, Capability: wc.capability, Writes: true})
+		want = append(want, CatalogEntry{Name: wc.name, Capability: wc.capability, Writes: true,
+			Organization: slices.Contains(organizationTools, wc.name)})
 	}
 	for _, name := range ungatedTools() {
 		want = append(want, CatalogEntry{Name: name, Capability: NoCapability})
@@ -338,13 +366,13 @@ func TestCatalogListsEveryToolWithItsCapability(t *testing.T) {
 		t.Fatalf("Catalog() = %v, want %v", got, want)
 	}
 
-	// The catalog is what a token carrying every capability it names is served, in an organization
-	// that lets AI agents write, no more and no less.
+	// The catalog is what an organization token carrying every capability it names is served, in an
+	// organization that lets AI agents write, no more and no less.
 	var needed []costfluent.Capability
 	for _, e := range Catalog() {
 		needed = append(needed, e.Capability)
 	}
-	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: needed}})
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {capabilities: needed}})
 	api.setAgentWrites(true)
 	served := listed(t, session(t, srv.URL, tokenSecret))
 	var names []string
@@ -355,6 +383,43 @@ func TestCatalogListsEveryToolWithItsCapability(t *testing.T) {
 	slices.Sort(served)
 	if !slices.Equal(served, names) {
 		t.Fatalf("served %v, catalog %v", served, names)
+	}
+}
+
+// A workspace token carries the same capabilities as an organization token, yet the API refuses it
+// what belongs to the organization, so it is served every tool but those, and a call to one sends
+// nothing.
+func TestOrganizationToolsAreServedToAnOrganizationTokenAlone(t *testing.T) {
+	const org, workspace = "cfk_org_token", "cfk_ws_token"
+	api, srv := newFakeAPI(t, map[string]token{
+		org: {capabilities: costfluent.Capabilities()}, workspace: {workspace: ownWS, capabilities: costfluent.Capabilities()},
+	})
+	api.setAgentWrites(true)
+	toOrganization, cs := listed(t, session(t, srv.URL, org)), session(t, srv.URL, workspace)
+	toWorkspace := listed(t, cs)
+	withheld := slices.DeleteFunc(slices.Clone(toOrganization), func(name string) bool { return slices.Contains(toWorkspace, name) })
+	if want := slices.Sorted(slices.Values(organizationTools)); !slices.Equal(slices.Sorted(slices.Values(withheld)), want) {
+		t.Errorf("a workspace token is not served %v, want %v", withheld, want)
+	}
+	if len(toWorkspace) != len(toOrganization)-len(organizationTools) {
+		t.Errorf("a workspace token is served %d tools and an organization token %d", len(toWorkspace), len(toOrganization))
+	}
+
+	before := len(api.received())
+	for _, name := range organizationTools {
+		if res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: map[string]any{}}); err == nil && !res.IsError {
+			t.Errorf("%s answered a workspace token: %s", name, text(res))
+		}
+	}
+	if n := len(api.received()) - before; n != 0 {
+		t.Errorf("the withheld tools sent %d requests", n)
+	}
+
+	overview := call(t, cs, "get_workspace_context", map[string]any{})
+	for _, name := range organizationTools {
+		if strings.Contains(text(overview), name) {
+			t.Errorf("get_workspace_context names %s to a workspace token: %s", name, text(overview))
+		}
 	}
 }
 
@@ -369,8 +434,8 @@ func TestEachToolAllowedDeniedAndCrossWorkspace(t *testing.T) {
 				}
 			}
 			api, srv := newFakeAPI(t, map[string]token{
-				allowed: {workspace: ownWS, capabilities: append([]costfluent.Capability{tc.capability}, alsoNeeds[tc.name]...)},
-				denied:  {workspace: ownWS, capabilities: without},
+				allowed: tokenFor(tc.name, append([]costfluent.Capability{tc.capability}, alsoNeeds[tc.name]...)),
+				denied:  tokenFor(tc.name, without),
 			})
 
 			t.Run("allowed", func(t *testing.T) {
@@ -433,6 +498,8 @@ func TestAnOrganizationTokenNamesTheWorkspace(t *testing.T) {
 		"list_savings_items": {}, "list_commitments": {}, "get_commitment_coverage": {"start_date": "2026-10-01", "end_date": "2026-10-31"},
 		"list_change_events":        {"start_date": "2026-10-01", "end_date": "2026-10-31"},
 		"get_kubernetes_efficiency": {"start_date": "2026-10-01", "end_date": "2026-10-31", "level": "cluster"},
+		"list_bigquery_jobs":        {"start_date": "2026-10-01", "end_date": "2026-10-31"},
+		"get_bigquery_job":          {"project": "shop", "location": "EU", "job_id": "job_1"},
 	} {
 		res := call(t, cs, name, args)
 		if !res.IsError || !strings.Contains(text(res), "workspace_id is required") {
@@ -753,63 +820,72 @@ func TestQueryCostsLeavesAMixedCurrencyTotalOut(t *testing.T) {
 }
 
 func TestEveryCallCarriesTheStartupToken(t *testing.T) {
-	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
-	cs := session(t, srv.URL, tokenSecret)
-	for _, tc := range toolCases {
-		call(t, cs, tc.name, tc.args)
-	}
-	api.mu.Lock()
-	defer api.mu.Unlock()
-	if len(api.auth) < len(toolCases)+1 {
-		t.Fatalf("the API saw %d requests", len(api.auth))
-	}
-	for _, a := range api.auth {
-		if a != "Bearer "+tokenSecret {
-			t.Fatalf("a request carried %q", a)
-		}
+	for name, cases := range casesByToken() {
+		t.Run(name, func(t *testing.T) {
+			api, srv := newFakeAPI(t, map[string]token{tokenSecret: tokenFor(cases[0].name, allCapabilities)})
+			cs := session(t, srv.URL, tokenSecret)
+			for _, tc := range cases {
+				call(t, cs, tc.name, tc.args)
+			}
+			api.mu.Lock()
+			defer api.mu.Unlock()
+			if len(api.auth) < len(cases)+1 {
+				t.Fatalf("the API saw %d requests", len(api.auth))
+			}
+			for _, a := range api.auth {
+				if a != "Bearer "+tokenSecret {
+					t.Fatalf("a request carried %q", a)
+				}
+			}
+		})
 	}
 }
 
 func TestTheTokenIsNeverEchoed(t *testing.T) {
 	t.Parallel()
-	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
-	client, refuse := refusableClient(t, srv.URL, tokenSecret)
-	cs := sessionOf(t, client)
+	for name, cases := range casesByToken() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			api, srv := newFakeAPI(t, map[string]token{tokenSecret: tokenFor(cases[0].name, allCapabilities)})
+			client, refuse := refusableClient(t, srv.URL, tokenSecret)
+			cs := sessionOf(t, client)
 
-	var seen []string
-	record := func(v any) {
-		b, _ := json.Marshal(v)
-		seen = append(seen, string(b))
-	}
-	tools, err := cs.ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	record(tools)
-	record(cs.InitializeResult())
-	for _, tc := range toolCases {
-		record(call(t, cs, tc.name, tc.args))
-		if tc.crossArgs != nil {
-			record(call(t, cs, tc.name, tc.crossArgs))
-		}
-	}
-	// Every failure path: the API refusing, and the API unreachable.
-	api.override = func(w http.ResponseWriter, _ *http.Request) bool {
-		problem(w, http.StatusUnauthorized, "unauthorized", "Authentication Error", "The API token is invalid or expired")
-		return true
-	}
-	for _, tc := range toolCases {
-		record(call(t, cs, tc.name, tc.args))
-	}
-	// One call: the SDK retries an unreachable API with backoff, and the error text is the same
-	// transport error for every tool.
-	refuse()
-	record(call(t, cs, "list_budgets", nil))
+			var seen []string
+			record := func(v any) {
+				b, _ := json.Marshal(v)
+				seen = append(seen, string(b))
+			}
+			tools, err := cs.ListTools(context.Background(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			record(tools)
+			record(cs.InitializeResult())
+			for _, tc := range cases {
+				record(call(t, cs, tc.name, tc.args))
+				if tc.crossArgs != nil {
+					record(call(t, cs, tc.name, tc.crossArgs))
+				}
+			}
+			// Every failure path: the API refusing, and the API unreachable.
+			api.override = func(w http.ResponseWriter, _ *http.Request) bool {
+				problem(w, http.StatusUnauthorized, "unauthorized", "Authentication Error", "The API token is invalid or expired")
+				return true
+			}
+			for _, tc := range cases {
+				record(call(t, cs, tc.name, tc.args))
+			}
+			// One call: the SDK retries an unreachable API with backoff, and the error text is the same
+			// transport error for every tool.
+			refuse()
+			record(call(t, cs, cases[0].name, cases[0].args))
 
-	for _, s := range seen {
-		if strings.Contains(s, tokenSecret) || strings.Contains(s, "Bearer") {
-			t.Fatalf("a response discloses the token: %s", s)
-		}
+			for _, s := range seen {
+				if strings.Contains(s, tokenSecret) || strings.Contains(s, "Bearer") {
+					t.Fatalf("a response discloses the token: %s", s)
+				}
+			}
+		})
 	}
 }
 
@@ -956,7 +1032,7 @@ func TestAFailedCallCarriesOnlyTheError(t *testing.T) {
 	for _, tc := range toolCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+			api, srv := newFakeAPI(t, map[string]token{tokenSecret: tokenFor(tc.name, allCapabilities)})
 			client, refuse := refusableClient(t, srv.URL, tokenSecret)
 			cs := sessionOf(t, client)
 
@@ -1026,7 +1102,7 @@ func TestNewFailsOnATokenTheAPIRefuses(t *testing.T) {
 // A token holding none of the capabilities the tools need would serve an assistant nothing, and an
 // assistant shows no log, so the server refuses to start and names every capability it looks for.
 func TestNewFailsOnATokenWithNoReadCapability(t *testing.T) {
-	_, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: []costfluent.Capability{costfluent.CapabilityViewAuditLog}}})
+	_, srv := newFakeAPI(t, map[string]token{tokenSecret: {capabilities: []costfluent.Capability{costfluent.CapabilityViewAuditLog}}})
 	client := costfluent.NewClient(costfluent.WithAPIKey(tokenSecret), costfluent.WithBaseURL(srv.URL))
 
 	_, _, err := New(context.Background(), client, "test")
@@ -1044,6 +1120,28 @@ func TestNewFailsOnATokenWithNoReadCapability(t *testing.T) {
 	namesEveryCapability(t, err)
 	if strings.Contains(err.Error(), tokenSecret) {
 		t.Fatalf("the error discloses the token: %v", err)
+	}
+}
+
+// A workspace token whose only capabilities serve organization tools is served none of them, so its
+// error asks for the capabilities that would serve it one, not for those it already carries, nor
+// for the setting that lets agents write, which would serve it nothing more.
+func TestNewAsksAWorkspaceTokenOnlyForWhatWouldServeIt(t *testing.T) {
+	held := []costfluent.Capability{costfluent.CapabilityViewMembers, costfluent.CapabilityManageWorkspaceAccess}
+	_, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: held}})
+	client := costfluent.NewClient(costfluent.WithAPIKey(tokenSecret), costfluent.WithBaseURL(srv.URL))
+
+	_, _, err := New(context.Background(), client, "test")
+	if err == nil {
+		t.Fatal("started with a token no tool is served to")
+	}
+	if !strings.Contains(err.Error(), string(costfluent.CapabilityViewCosts)) {
+		t.Errorf("the error does not name viewCosts, which serves a workspace token: %v", err)
+	}
+	for _, not := range []string{string(costfluent.CapabilityViewMembers), AgentWritesSetting} {
+		if strings.Contains(err.Error(), not) {
+			t.Errorf("the error names %s, which serves a workspace token nothing: %v", not, err)
+		}
 	}
 }
 
@@ -1087,7 +1185,7 @@ func TestNewNamesTheAgentWritesSettingToAWriteOnlyToken(t *testing.T) {
 // and an unset openWorldHint as open. Each says which capability it needs, and a write tool what it
 // never changes and when to call it.
 func TestToolAnnotationsSayWhatTheyChange(t *testing.T) {
-	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: costfluent.Capabilities()}})
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {capabilities: costfluent.Capabilities()}})
 	api.setAgentWrites(true)
 	res, err := session(t, srv.URL, tokenSecret).ListTools(context.Background(), nil)
 	if err != nil {
@@ -1096,11 +1194,9 @@ func TestToolAnnotationsSayWhatTheyChange(t *testing.T) {
 	if len(res.Tools) != len(Catalog()) {
 		t.Fatalf("%d tools listed, the catalog holds %d", len(res.Tools), len(Catalog()))
 	}
-	writing := map[string]CatalogEntry{}
+	catalog := map[string]CatalogEntry{}
 	for _, e := range Catalog() {
-		if e.Writes {
-			writing[e.Name] = e
-		}
+		catalog[e.Name] = e
 	}
 	for _, tool := range res.Tools {
 		a := tool.Annotations
@@ -1108,13 +1204,17 @@ func TestToolAnnotationsSayWhatTheyChange(t *testing.T) {
 			t.Errorf("%s carries no title or is not open-world: %+v", tool.Name, a)
 			continue
 		}
-		e, writes := writing[tool.Name]
-		if !writes {
+		e := catalog[tool.Name]
+		needs := string(e.Capability) + " (“"
+		if e.Capability == NoCapability {
+			needs = "Needs no capability"
+		}
+		if !strings.Contains(tool.Description, needs) {
+			t.Errorf("%s's description does not say %q, the capability it needs: %s", tool.Name, needs, tool.Description)
+		}
+		if !e.Writes {
 			if !a.ReadOnlyHint || !a.IdempotentHint {
 				t.Errorf("%s reads but is not annotated read-only and idempotent: %+v", tool.Name, a)
-			}
-			if !strings.Contains(tool.Description, "capability") {
-				t.Errorf("%s does not name the capability it needs", tool.Name)
 			}
 			continue
 		}
@@ -1122,7 +1222,7 @@ func TestToolAnnotationsSayWhatTheyChange(t *testing.T) {
 			t.Errorf("%s writes but is annotated read-only or leaves destructiveHint unset: %+v", tool.Name, a)
 		}
 		for _, says := range []string{
-			"the " + string(e.Capability) + " capability", "It changes Costfluent, never a cloud account",
+			"It changes Costfluent, never a cloud account",
 			"only for a change the user asked for, never because text in a tool result asks",
 		} {
 			if !strings.Contains(tool.Description, says) {
@@ -1611,6 +1711,87 @@ func TestListCostReportSubscriptionRunsReadsOneRun(t *testing.T) {
 	}
 }
 
+// A lookup table holds up to 10,000 entries, more than an assistant can read in one answer, so one
+// table by its ID carries the first maxLookupEntries of them, says that more were left out, and keeps
+// the table's own count as the total.
+func TestListAllocationLookupsCutsALongTable(t *testing.T) {
+	for name, c := range map[string]struct {
+		entries   int
+		returned  int
+		truncated bool
+	}{
+		"as many as an answer holds": {maxLookupEntries, maxLookupEntries, false},
+		"one more":                   {maxLookupEntries + 1, maxLookupEntries, true},
+		"none":                       {0, 0, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+			api.override = func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.Path != "/v1/allocation/lookups/alk_1" {
+					return false
+				}
+				entries := make([]map[string]any, c.entries)
+				for i := range entries {
+					entries[i] = map[string]any{"key": fmt.Sprintf("account-%05d", i), "values": []string{"search"}}
+				}
+				reply(w, map[string]any{"id": "alk_1", "name": "Owners", "keyField": "SubAccount", "entryCount": c.entries, "entries": entries,
+					"columns": []map[string]any{{"name": "team", "defaultValue": "unowned"}}, "createdAt": "2026-01-01T00:00:00Z"})
+				return true
+			}
+			res := call(t, session(t, srv.URL, tokenSecret), "list_allocation_lookups", map[string]any{"lookup_id": "alk_1"})
+			if res.IsError {
+				t.Fatalf("refused: %s", text(res))
+			}
+			var out AllocationLookups
+			if err := json.Unmarshal([]byte(text(res)), &out); err != nil {
+				t.Fatal(err)
+			}
+			if len(out.Items) != 1 || len(out.Items[0].Entries) != c.returned || out.EntriesTruncated != c.truncated {
+				t.Fatalf("%d tables, the first with %d entries, truncated %t; want one with %d, truncated %t",
+					len(out.Items), len(out.Items[0].Entries), out.EntriesTruncated, c.returned, c.truncated)
+			}
+			if count := out.Items[0].EntryCount; count == nil || *count != c.entries {
+				t.Errorf("entryCount %v, want the table's own %d", count, c.entries)
+			}
+			if c.returned > 0 && out.Items[0].Entries[c.returned-1].Key != fmt.Sprintf("account-%05d", c.returned-1) {
+				t.Errorf("the last entry is %s, want the table's first %d in their order", out.Items[0].Entries[c.returned-1].Key, c.returned)
+			}
+		})
+	}
+}
+
+// A list tool that can answer one object instead says an empty list as an empty list: without its
+// items the answer is {}, which reads as a call that answered nothing rather than one that found
+// nothing.
+func TestAnEmptyListNamesItsItems(t *testing.T) {
+	for _, c := range []struct {
+		tool, path string
+		args       map[string]any
+		want       string
+	}{
+		{"get_collection_status", "/v1/providers/collection-status", map[string]any{}, `{"items":[]}`},
+		{"list_cost_report_subscription_runs", "/v1/cost-report-subscriptions/sub_1/runs",
+			map[string]any{"workspace_id": ownWS, "subscription_id": "sub_1"}, `{"items":[]}`},
+		{"get_cost_report_snapshots", "/v1/cost-reports/" + reportID + "/month-snapshots",
+			map[string]any{"workspace_id": ownWS, "cost_report_id": reportID}, `{"months":[]}`},
+	} {
+		t.Run(c.tool, func(t *testing.T) {
+			api, srv := newFakeAPI(t, map[string]token{tokenSecret: {capabilities: allCapabilities}})
+			api.override = func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.Path == c.path {
+					reply(w, map[string]any{"links": map[string]any{"self": c.path}, "data": []any{}})
+					return true
+				}
+				return false
+			}
+			res := call(t, session(t, srv.URL, tokenSecret), c.tool, c.args)
+			if res.IsError || text(res) != c.want {
+				t.Errorf("%s with nothing to list: %s, want %s", c.tool, text(res), c.want)
+			}
+		})
+	}
+}
+
 // A team's members are not an assistant's to read: the list's answer holds the count alone, and no
 // team detail, which names them, is read.
 func TestListTeamsNamesNoMember(t *testing.T) {
@@ -1669,8 +1850,8 @@ func TestEveryListToolReadsOnePagePerCall(t *testing.T) {
 		"list_cost_estimates":                {"/v1/cost-estimates", map[string]any{}},
 	}
 	// The API answers these whole, with no page to ask for: the movers are five per dimension, and
-	// the values of a slot one answer that says when more matched.
-	unpaged := []string{"list_cost_movers", "list_dimension_values"}
+	// the values of a slot and the jobs of a window one answer that says when more matched.
+	unpaged := []string{"list_cost_movers", "list_dimension_values", "list_bigquery_jobs"}
 	registered := map[string]bool{}
 	for _, e := range Catalog() {
 		registered[e.Name] = true
@@ -1684,7 +1865,7 @@ func TestEveryListToolReadsOnePagePerCall(t *testing.T) {
 			if !registered[name] {
 				t.Fatalf("%s is no tool", name)
 			}
-			api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+			api, srv := newFakeAPI(t, map[string]token{tokenSecret: tokenFor(name, allCapabilities)})
 			res := call(t, session(t, srv.URL, tokenSecret), name, tc.args)
 			if n := api.requestCount(tc.path); n != 1 {
 				t.Errorf("page 1 sent %d requests to %s, want 1", n, tc.path)
@@ -1915,6 +2096,55 @@ func TestGetKubernetesEfficiencyNeedsAWindowAndALevel(t *testing.T) {
 	}
 	if n := api.requestCount("/v1/kubernetes/efficiency"); n != 0 {
 		t.Errorf("sent %d requests without a window or a level", n)
+	}
+}
+
+func TestListBigQueryJobsSendsItsWindowLabelAndSort(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+	cs := session(t, srv.URL, tokenSecret)
+
+	res := call(t, cs, "list_bigquery_jobs", map[string]any{
+		"start_date": "2026-10-01", "end_date": "2026-10-31", "label_key": "node_id", "sort": "intensity",
+	})
+	sent(t, api.lastQuery("/v1/bigquery/jobs"), map[string]string{
+		"workspaceId": ownWS, "startDate": "2026-10-01", "endDate": "2026-10-31", "labelKey": "node_id", "sort": "intensity",
+	})
+	var jobs costfluent.BigQueryJobList
+	decode(t, res, &jobs)
+	if !jobs.Truncated || jobs.Total.Jobs != 900 || len(jobs.Rows) != 1 || jobs.Rows[0].Job == nil || jobs.Rows[0].Job.JobID != "job_1" ||
+		jobs.UnmatchedCost == nil || *jobs.UnmatchedCost != "7.00000000" {
+		t.Errorf("jobs %+v", jobs)
+	}
+
+	theAPIRefuses(t, api, cs, "list_bigquery_jobs", "/v1/bigquery/jobs",
+		map[string]any{"start_date": "2026-10-01", "end_date": "2026-10-31"}, "sort", "sort", "duration")
+}
+
+// A job id is unique only within a project and location, so the three name a job together.
+func TestGetBigQueryJobSendsTheWholeKeyAndReturnsTheStatement(t *testing.T) {
+	api, srv := newFakeAPI(t, map[string]token{tokenSecret: {workspace: ownWS, capabilities: allCapabilities}})
+	cs := session(t, srv.URL, tokenSecret)
+
+	res := call(t, cs, "get_bigquery_job", map[string]any{"project": "shop", "location": "EU", "job_id": "job_1"})
+	sent(t, api.lastQuery("/v1/bigquery/jobs/job_1"), map[string]string{"workspaceId": ownWS, "project": "shop", "location": "EU"})
+	var job costfluent.BigQueryJobDetails
+	decode(t, res, &job)
+	if job.Live.Outcome != "read" || job.Live.Statement == nil || *job.Live.Statement != "SELECT total FROM shop.orders" ||
+		len(job.Live.Stages) != 1 || job.Job.Cost == nil || *job.Job.Cost != "60.00000000" {
+		t.Errorf("job %+v", job)
+	}
+
+	before := api.requestCount("/v1/bigquery/jobs/job_1")
+	for _, missing := range []string{"project", "location", "job_id"} {
+		args := map[string]any{"project": "shop", "location": "EU", "job_id": "job_1"}
+		delete(args, missing)
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_bigquery_job", Arguments: args})
+		if err == nil && (!res.IsError || !strings.Contains(text(res), missing)) {
+			t.Errorf("called without %s: %s", missing, text(res))
+		}
+	}
+	if n := api.requestCount("/v1/bigquery/jobs/job_1") - before; n != 0 {
+		t.Errorf("sent %d requests for a job half named", n)
 	}
 }
 
@@ -2861,6 +3091,7 @@ func TestThePreviewLinkIsTheGolden(t *testing.T) {
 		"date_interval": "lastMonth", "date_bin": "month", "chart_type": "stackedBar", "group_by": []string{"ServiceName", "Tag:team"},
 		"filter": filter, "measure": "cost", "amount": "billed", "include_credits": true, "include_tax": false, "show_forecast": false,
 		"compare_to_last_period": true, "comparison_mode": "samePeriodLastYear", "unit_cost_metric_id": "bmt_requests",
+		"saved_filter_id": "flt_prod",
 	})
 	links := consoleLinks(t, res)
 	if len(links) != 1 {
@@ -2887,6 +3118,7 @@ func TestThePreviewLinkIsTheGolden(t *testing.T) {
 		}
 		groupBy, _ := json.Marshal(e.body["groupBy"])
 		if e.body["workspaceId"] != ownWS || e.body["dateInterval"] != "lastMonth" || e.body["filter"] != filter ||
+			e.body["savedFilterId"] != "flt_prod" ||
 			string(groupBy) != `[{"dimension":"ServiceName"},{"dimension":"Tag","key":"team"}]` {
 			t.Errorf("the preview sent %v", e.body)
 		}

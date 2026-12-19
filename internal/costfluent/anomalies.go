@@ -67,6 +67,9 @@ type AnomalyList = ListResponse[Anomaly]
 
 // ListAnomaliesOptions narrows an anomaly listing. Dates are calendar days, YYYY-MM-DD.
 type ListAnomaliesOptions struct {
+	// WorkspaceID lists one workspace's anomalies. Unlike a workspace-scoped list, it is never taken
+	// from the client's default workspace, so an empty one lists every workspace the token reaches.
+	WorkspaceID    string
 	CloudAccountID string
 	Severity       string
 	// UnacknowledgedOnly lists only open anomalies
@@ -85,6 +88,7 @@ func (c *Client) ListAnomalies(ctx context.Context, opts *ListAnomaliesOptions) 
 
 	if opts != nil {
 		q := req.URL.Query()
+		setIf(q, "workspaceId", opts.WorkspaceID)
 		setIf(q, "cloudAccountId", opts.CloudAccountID)
 		setIf(q, "severity", opts.Severity)
 		if opts.UnacknowledgedOnly {

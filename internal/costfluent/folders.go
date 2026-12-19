@@ -29,6 +29,12 @@ func (c *Client) ListFolders(ctx context.Context, workspaceID string) ([]Folder,
 	return listWorkspace[Folder](c, ctx, "/v1/folders", workspaceID)
 }
 
+// ListFoldersPage returns one page of a workspace's top-level folders, each with its subfolders, with
+// the links naming the next; nil page is the API's first page at its default size.
+func (c *Client) ListFoldersPage(ctx context.Context, workspaceID string, page *PageOptions) (*ListResponse[Folder], error) {
+	return listSearchableWorkspacePage[Folder](c, ctx, "/v1/folders", workspaceID, page)
+}
+
 // GetFolder returns a single folder by ID
 func (c *Client) GetFolder(ctx context.Context, workspaceID, id string) (*Folder, error) {
 	req, err := c.newWorkspaceRequest(ctx, http.MethodGet, "/v1/folders/"+url.PathEscape(id), workspaceID, nil)

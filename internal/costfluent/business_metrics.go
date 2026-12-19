@@ -41,7 +41,7 @@ func (c *Client) ListBusinessMetrics(ctx context.Context, workspaceID string, op
 	if err != nil {
 		return nil, err
 	}
-	opts.apply(req)
+	opts.applySearch(req)
 
 	var resp BusinessMetricsListResponse
 	if err := c.do(req, &resp); err != nil {
@@ -83,6 +83,9 @@ type CreateBusinessMetricInput struct {
 	// GapFill is what the metric reads on a day without a value; empty fills none. "carryForward"
 	// needs a RollUp other than "sum".
 	GapFill string `json:"gapFill,omitempty"`
+	// Granularity is the period its values are pushed by, fixed once the metric exists: "hour" for a
+	// value a UTC hour; empty is "day".
+	Granularity string `json:"granularity,omitempty"`
 }
 
 // CreateBusinessMetric creates a business metric and returns it as stored.
@@ -144,7 +147,8 @@ func (c *Client) DeleteBusinessMetric(ctx context.Context, workspaceID, id strin
 
 // BusinessMetricValue is one day's amount of a business metric, labeled by the metric's label
 // columns; a column it leaves out is unlabeled. Hour is the UTC hour an hourly metric's value
-// starts at, on Date, when listed with the "hour" granularity; nil for a day's value.
+// starts at, on Date: an import into one names it, and a listing with the "hour" granularity
+// answers it; nil for a day's value.
 type BusinessMetricValue struct {
 	Date   string            `json:"date"`
 	Amount Decimal           `json:"amount"`
@@ -161,8 +165,8 @@ type BusinessMetricImport struct {
 }
 
 // ImportBusinessMetricValues stores up to 10,000 values, each replacing the amount the metric holds
-// for its day and labels, so sending the same values again changes nothing. One refused value
-// refuses them all. A metric filled from a connection in the console takes no import while its
+// for its day, or an hourly metric's for its hour, and labels, so sending the same values again
+// changes nothing. One refused value refuses them all. A metric filled from a connection in the console takes no import while its
 // source stands: the API answers 409, which IsConflict reports, and stores nothing.
 func (c *Client) ImportBusinessMetricValues(ctx context.Context, workspaceID, id string, values []BusinessMetricValue) (*BusinessMetricImport, error) {
 	body := struct {

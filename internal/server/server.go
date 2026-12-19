@@ -61,8 +61,8 @@ type Options struct {
 const AgentName = "costfluent-mcp"
 
 // Build returns a server holding the tools me, the token client carries, may call: a read tool
-// when the token carries its capability, a write tool only when the organization lets AI agents
-// write too (Serves), and after them the tools that need no capability, the docs tools. A token no
+// when the token carries its capability and is of the type the tool takes, a write tool only when
+// the organization lets AI agents write too (Serves), and after them the tools that need no capability, the docs tools. A token no
 // gated tool serves is an error naming the capabilities the read tools need, because an assistant
 // shows no log, and a server holding only the docs would read as a broken Costfluent server. A
 // workspace token's client defaults to its own workspace, so a tool called without a workspace reads
@@ -86,7 +86,7 @@ func Build(client *costfluent.Client, me *costfluent.Me, opts Options) (*mcp.Ser
 			ungated = append(ungated, t.add)
 			continue
 		}
-		if t.effect == reads && !slices.Contains(needed, t.capability) {
+		if t.effect == reads && reaches(me, t.catalogEntry()) && !slices.Contains(needed, t.capability) {
 			needed = append(needed, t.capability)
 		}
 		if Serves(me, t.catalogEntry()) {
@@ -108,7 +108,9 @@ func Build(client *costfluent.Client, me *costfluent.Me, opts Options) (*mcp.Ser
 			ids[i] = string(c)
 		}
 		writesNote := ""
-		if !me.AgentWritesAllowed && slices.ContainsFunc(h.tools(), func(t toolDef) bool { return t.effect == writes && me.Can(t.capability) }) {
+		if !me.AgentWritesAllowed && slices.ContainsFunc(h.tools(), func(t toolDef) bool {
+			return t.effect == writes && reaches(me, t.catalogEntry()) && me.Can(t.capability)
+		}) {
 			writesNote = "; its write tools are served once an Owner turns on " + AgentWritesSetting
 		}
 		return nil, fmt.Errorf("the API token %q carries none of the capabilities the tools need: %s; "+
@@ -165,22 +167,30 @@ func bound(opts Options) mcp.Middleware {
 	}
 }
 
-// CatalogEntry names a tool, the capability its call needs and whether it creates or changes
-// Costfluent objects, which only an organization that lets AI agents write is served.
+// CatalogEntry names a tool, the capability its call needs, whether it creates or changes
+// Costfluent objects, which only an organization that lets AI agents write is served, and whether it
+// is an organization token's alone.
 type CatalogEntry struct {
-	Name       string
-	Capability costfluent.Capability
-	Writes     bool
+	Name         string
+	Capability   costfluent.Capability
+	Writes       bool
+	Organization bool
 }
 
-// Serves reports whether a token me describes is served the tool e: it carries the tool's
-// capability and, for a tool that writes, its organization lets AI agents create and change objects.
-// A tool that needs no capability is served beside any tool that does (ToolNames), never alone.
+// reaches reports whether the API takes the tool e's call from me's type of token: it refuses a
+// workspace token what belongs to the organization, whatever capabilities the token carries.
+func reaches(me *costfluent.Me, e CatalogEntry) bool {
+	return !e.Organization || me.TokenType == costfluent.TokenTypeOrganization
+}
+
+// Serves reports whether a token me describes is served the tool e: it is of the type the tool
+// takes, carries the tool's capability and, for a tool that writes, its organization lets AI agents
+// create and change objects. A tool that needs no capability is served beside any tool that does (ToolNames), never alone.
 func Serves(me *costfluent.Me, e CatalogEntry) bool {
 	if e.Capability == NoCapability {
 		return true
 	}
-	return me.Can(e.Capability) && (!e.Writes || me.AgentWritesAllowed)
+	return reaches(me, e) && me.Can(e.Capability) && (!e.Writes || me.AgentWritesAllowed)
 }
 
 // Catalog lists every tool the registry holds with the capability its call needs, in registration
@@ -252,16 +262,25 @@ const (
 	writes effect = true  // creates or changes objects, which only an organization that lets AI agents write is served
 )
 
-// toolDef binds a tool to the capability its API call needs and what it does.
+// scope is what a tool's call belongs to, and so which type of token the API takes it from.
+type scope bool
+
+const (
+	ofWorkspace    scope = false // a workspace token calls it too
+	ofOrganization scope = true  // only an organization token calls it
+)
+
+// toolDef binds a tool to the capability its API call needs, what it does and whose call it is.
 type toolDef struct {
 	name       string
 	capability costfluent.Capability
 	add        func(*mcp.Server)
 	effect     effect
+	scope      scope
 }
 
 func (t toolDef) catalogEntry() CatalogEntry {
-	return CatalogEntry{Name: t.name, Capability: t.capability, Writes: t.effect == writes}
+	return CatalogEntry{Name: t.name, Capability: t.capability, Writes: t.effect == writes, Organization: t.scope == ofOrganization}
 }
 
 // The server's identity as initialize sends it, which a directory shows beside the registry entry in

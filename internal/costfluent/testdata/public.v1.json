@@ -211,6 +211,15 @@
         "operationId": "ListWorkspaces",
         "parameters": [
           {
+            "name": "search",
+            "in": "query",
+            "description": "Lists only the items whose name holds every word of the search, in any order, case ignored. A blank search lists every item; one longer than 200 characters is refused.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "description": "The page to return, counted from 1. A page below 1 reads page 1; one past the last returns no items.",
@@ -1747,6 +1756,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/WorkspacePublicId"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Lists only the items whose key holds every word of the search, in any order, case ignored. A blank search lists every item; one longer than 200 characters is refused.",
+            "schema": {
+              "type": "string",
+              "nullable": true
             }
           },
           {
@@ -3382,6 +3400,15 @@
         "description": "Returns the organization\u0027s teams, the Everyone team included.\n\nNeeds an organization token with \u0060viewMembers\u0060.",
         "operationId": "ListTeams",
         "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Lists only the items whose name holds every word of the search, in any order, case ignored. A blank search lists every item; one longer than 200 characters is refused.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
           {
             "name": "page",
             "in": "query",
@@ -6178,6 +6205,15 @@
             }
           },
           {
+            "name": "search",
+            "in": "query",
+            "description": "Lists only the items whose title holds every word of the search, in any order, case ignored. A blank search lists every item; one longer than 200 characters is refused.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "description": "The page to return, counted from 1. A page below 1 reads page 1; one past the last returns no items.",
@@ -8003,6 +8039,15 @@
             }
           },
           {
+            "name": "search",
+            "in": "query",
+            "description": "Lists only the items whose title holds every word of the search, in any order, case ignored. A blank search lists every item; one longer than 200 characters is refused.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "description": "The page to return, counted from 1. A page below 1 reads page 1; one past the last returns no items.",
@@ -8838,6 +8883,15 @@
                   "$ref": "#/components/schemas/ProviderType"
                 }
               ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Lists only the items whose displayName holds every word of the search, in any order, case ignored. A blank search lists every item; one longer than 200 characters is refused.",
+            "schema": {
+              "type": "string",
+              "nullable": true
             }
           },
           {
@@ -11186,6 +11240,15 @@
             }
           },
           {
+            "name": "search",
+            "in": "query",
+            "description": "Lists only the items whose title holds every word of the search, in any order, case ignored. A blank search lists every item; one longer than 200 characters is refused.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "description": "The page to return, counted from 1. A page below 1 reads page 1; one past the last returns no items.",
@@ -13068,6 +13131,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/WorkspacePublicId"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Lists only the items whose title holds every word of the search, in any order, case ignored. A blank search lists every item; one longer than 200 characters is refused.",
+            "schema": {
+              "type": "string",
+              "nullable": true
             }
           },
           {
@@ -15074,7 +15146,7 @@
           "Dashboards"
         ],
         "summary": "Get dashboard widget data",
-        "description": "Returns a report widget\u0027s computed cost data as its dashboard shows it: the widget\u0027s report read through the dashboard\u0027s saved filter and over the dashboard\u0027s date range, unless the widget sets its own. A widget of another type has no cost data and is refused.\n\nNeeds a token with \u0060viewDashboards\u0060 on the workspace to read the dashboard, \u0060viewCosts\u0060 to read the widget\u0027s cost, \u0060viewCostReports\u0060 too for a widget whose report charts a business metric, and \u0060viewBudgets\u0060 too for a widget whose report charts a budget.",
+        "description": "Returns a report widget\u0027s computed cost data as its dashboard shows it: the widget\u0027s report read through the dashboard\u0027s saved filter and over the dashboard\u0027s date range, unless the widget sets its own. A widget of another type has no cost data and is refused. A dashboard or widget read by the hour leaves out a comparison whose hours are no longer kept.\n\nNeeds a token with \u0060viewDashboards\u0060 on the workspace to read the dashboard, \u0060viewCosts\u0060 to read the widget\u0027s cost, \u0060viewCostReports\u0060 too for a widget whose report charts a business metric, and \u0060viewBudgets\u0060 too for a widget whose report charts a budget.",
         "operationId": "GetDashboardWidgetData",
         "parameters": [
           {
@@ -16908,6 +16980,15 @@
             }
           },
           {
+            "name": "search",
+            "in": "query",
+            "description": "Lists only the items whose name holds every word of the search, in any order, case ignored. A blank search lists every item; one longer than 200 characters is refused.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "description": "The page to return, counted from 1. A page below 1 reads page 1; one past the last returns no items.",
@@ -17490,7 +17571,7 @@
           "Report Notifications"
         ],
         "summary": "Update report notification",
-        "description": "Updates a report notification and returns it as stored.\n\nNeeds a token with \u0060manageCostReportSubscriptions\u0060 on the workspace for every request, and \u0060viewSavingsItems\u0060 too for a savings block, over the view its savingsViewId names.",
+        "description": "Updates a report notification and returns it as stored.\n\nNeeds a token with \u0060manageCostReportSubscriptions\u0060 on the workspace for every request, and \u0060viewSavingsItems\u0060 too for a savings block, over the view its savingsViewId names, and to change the channels of a notification that has one.",
         "operationId": "UpdateCostReportSubscription",
         "parameters": [
           {
@@ -17847,7 +17928,7 @@
           "Report Notifications"
         ],
         "summary": "Get report notification run",
-        "description": "What one run of the last 30 days sent, as the rows the channel kind \u0060appKey\u0060 shows, with the figures the run carried, never today\u0027s. \u0060figures\u0060 holds what a summary row states. When the run sent the report\u0027s link alone, \u0060linkOnly\u0060 is true and \u0060rows\u0060 is empty. A run no longer kept is not found.\n\nNeeds a token with \u0060viewCostReportSubscriptions\u0060 and \u0060viewCosts\u0060 on the workspace.",
+        "description": "What one run of the last 30 days sent, as the rows the channel kind \u0060appKey\u0060 shows, with the figures the run carried, never today\u0027s. \u0060figures\u0060 holds what a summary row states. When the run sent the report\u0027s link alone, \u0060linkOnly\u0060 is true and \u0060rows\u0060 is empty. A run no longer kept is not found, and one read through a restricted tag key is refused with 403 tag_key_restricted to a token without manageTagKeys.\n\nNeeds a token with \u0060viewCostReportSubscriptions\u0060 and \u0060viewCosts\u0060 on the workspace.",
         "operationId": "GetCostReportSubscriptionRun",
         "parameters": [
           {
@@ -18345,7 +18426,7 @@
           "Report Notifications"
         ],
         "summary": "Resend report notification run",
-        "description": "Sends a run again. Without appIds, every failed delivery of the run is sent again under the key its receiver deduplicates by. With appIds, only those channels: each one\u0027s failed delivery, and the run\u0027s own figures to a channel the run never reached. 409 when nothing in the run failed or is missing from the channels named. Resends and sends now share a budget of 10 an hour per organization; the next is 429.\n\nNeeds a token with \u0060manageCostReportSubscriptions\u0060 on the workspace.",
+        "description": "Sends a run again. Without appIds, every failed delivery of the run is sent again under the key its receiver deduplicates by. With appIds, only those channels: each one\u0027s failed delivery, and the run\u0027s own figures to a channel the run never reached. 409 when nothing in the run failed or is missing from the channels named. Resends and sends now share a budget of 10 an hour per organization; the next is 429.\n\nNeeds a token with \u0060manageCostReportSubscriptions\u0060 on the workspace for every request, and \u0060viewSavingsItems\u0060 too when the run listed savings findings.",
         "operationId": "ResendCostReportSubscriptionRun",
         "parameters": [
           {
@@ -18523,7 +18604,8 @@
         ],
         "x-costfluent-scope": "workspace",
         "x-costfluent-capability": [
-          "manageCostReportSubscriptions"
+          "manageCostReportSubscriptions",
+          "viewSavingsItems"
         ]
       }
     },
@@ -18533,7 +18615,7 @@
           "Report Notifications"
         ],
         "summary": "Send report notification now",
-        "description": "Asks for one delivery outside the schedule, sent within five minutes as a run of its own to every channel the notification names. The schedule and the last scheduled send stay as they are, and a paused or on-request notification can be sent too. 409 while an earlier send now is still waiting, or when the notification names no channel. Sends now and resends share a budget of 10 an hour per organization; the next is 429.\n\nNeeds a token with \u0060manageCostReportSubscriptions\u0060 on the workspace.",
+        "description": "Asks for one delivery outside the schedule, sent within five minutes as a run of its own to every channel the notification names. The schedule and the last scheduled send stay as they are, and a paused or on-request notification can be sent too. 409 while an earlier send now is still waiting, or when the notification names no channel. Sends now and resends share a budget of 10 an hour per organization; the next is 429.\n\nNeeds a token with \u0060manageCostReportSubscriptions\u0060 on the workspace for every request, and \u0060viewSavingsItems\u0060 too when the notification has a savings block.",
         "operationId": "SendCostReportSubscriptionNow",
         "parameters": [
           {
@@ -18670,7 +18752,8 @@
         ],
         "x-costfluent-scope": "workspace",
         "x-costfluent-capability": [
-          "manageCostReportSubscriptions"
+          "manageCostReportSubscriptions",
+          "viewSavingsItems"
         ]
       }
     },
@@ -19510,6 +19593,15 @@
                   "$ref": "#/components/schemas/FolderPublicId"
                 }
               ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Lists only the items whose title holds every word of the search, in any order, case ignored. A blank search lists every item; one longer than 200 characters is refused.",
+            "schema": {
+              "type": "string",
+              "nullable": true
             }
           },
           {
@@ -23860,6 +23952,15 @@
             }
           },
           {
+            "name": "search",
+            "in": "query",
+            "description": "Lists only the items whose name holds every word of the search, in any order, case ignored. A blank search lists every item; one longer than 200 characters is refused.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "description": "The page to return, counted from 1. A page below 1 reads page 1; one past the last returns no items.",
@@ -26306,7 +26407,7 @@
           "Business Metrics"
         ],
         "summary": "Create business metric",
-        "description": "Creates a business metric whose daily values a cost report divides cost by. A workspace holds a bounded number of metrics: past it, the request is refused with 422 limit_exceeded.\n\nNeeds a token with \u0060manageBusinessMetrics\u0060 on the workspace.",
+        "description": "Creates a business metric whose values, by the day or by the UTC hour, a cost report divides cost by. A workspace holds a bounded number of metrics: past it, the request is refused with 422 limit_exceeded.\n\nNeeds a token with \u0060manageBusinessMetrics\u0060 on the workspace.",
         "operationId": "CreateBusinessMetric",
         "parameters": [
           {
@@ -26505,6 +26606,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/WorkspacePublicId"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Lists only the items whose name holds every word of the search, in any order, case ignored. A blank search lists every item; one longer than 200 characters is refused.",
+            "schema": {
+              "type": "string",
+              "nullable": true
             }
           },
           {
@@ -27130,7 +27240,7 @@
           "Business Metrics"
         ],
         "summary": "Import business metric values",
-        "description": "Stores dated values, each replacing the amount the metric holds for its day and labels, so a repeated request changes nothing. An organization stores a bounded number of values across all its metrics: a request that would add past it is refused whole with 422 limit_exceeded, and one that only replaces stored values always passes. A metric filled from a connection in the console takes no import while its source stands: 409.\n\nNeeds a token with \u0060manageBusinessMetrics\u0060 on the workspace.",
+        "description": "Stores dated values, each replacing the amount the metric holds for its day and labels, so a repeated request changes nothing. A metric by the hour takes the UTC hour of each value and rolls each day up from its hours; it keeps the days for good and the hours for 62 days, so an hour of a day whose hours are gone is refused whole with 422 business_rule_violation. An organization stores a bounded number of values across all its metrics: a request that would add past it is refused whole with 422 limit_exceeded, and one that only replaces stored values always passes. A metric filled from a connection in the console takes no import while its source stands: 409.\n\nNeeds a token with \u0060manageBusinessMetrics\u0060 on the workspace.",
         "operationId": "ImportBusinessMetricValues",
         "parameters": [
           {
@@ -27175,7 +27285,7 @@
             }
           },
           "422": {
-            "description": "The values this request adds would take the organization past the business metric values it may store (limit_exceeded; the detail names the limit); nothing was stored",
+            "description": "The values this request adds would take the organization past the business metric values it may store (limit_exceeded; the detail names the limit), or one names an hour of a day whose hours are no longer kept (business_rule_violation; the detail names the day); nothing was stored",
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -28350,6 +28460,15 @@
             }
           },
           {
+            "name": "search",
+            "in": "query",
+            "description": "Lists only the items whose name holds every word of the search, in any order, case ignored. A blank search lists every item; one longer than 200 characters is refused.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "description": "The page to return, counted from 1. A page below 1 reads page 1; one past the last returns no items.",
@@ -29140,6 +29259,346 @@
         ]
       }
     },
+    "/v1/bigquery/jobs/{jobId}": {
+      "get": {
+        "tags": [
+          "BigQuery"
+        ],
+        "summary": "Get BigQuery job",
+        "description": "Returns one finished query job with what it cost and, only where its connection turned statements on, its statement, the tables it read and its stages, read from Google for this request and neither stored nor logged.\n\nNeeds a token with \u0060viewCosts\u0060 on the workspace.",
+        "operationId": "GetBigQueryJob",
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspacePublicId"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "project or location is missing",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The read needs more time or memory than one request may use; narrow the date range, filters or grouping",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BigQueryJobDetailsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": ""
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable",
+            "description": ""
+          },
+          "403": {
+            "description": "The API token lacks the operation\u0027s capability (missing_capability; errors[0] names it), is a workspace token naming another workspace or an organization-level operation, or belongs to an organization whose plan does not include API tokens (plan_upgrade_required; errors[0] names the plan that does)",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist or is not visible to this token",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests; retry after the Retry-After header, or the RateLimit-Reset header that carries the same seconds",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Requests the limit that refused this one allows in its window",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0.0
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Requests left in the window: 0 on a refusal",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0.0
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds until the window frees a request",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0.0
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying, the same as RateLimit-Reset",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0.0
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiTokenAuth": []
+          }
+        ],
+        "x-costfluent-scope": "workspace",
+        "x-costfluent-capability": [
+          "viewCosts"
+        ]
+      }
+    },
+    "/v1/bigquery/jobs": {
+      "get": {
+        "tags": [
+          "BigQuery"
+        ],
+        "summary": "List BigQuery jobs",
+        "description": "Returns the finished query jobs of the Google Cloud projects the workspace\u0027s connections name for their BigQuery jobs, with each job\u0027s share of the day\u0027s billed query cost and the slot-hours it used per tebibyte billed, job by job or grouped by a label. It returns at most 500 rows and totals every job, the failed or stopped ones, and the query cost no job explains.\n\nNeeds a token with \u0060viewCosts\u0060 on the workspace.",
+        "operationId": "ListBigQueryJobs",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspacePublicId"
+            }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "labelKey",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "default": "cost",
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/BigQueryJobSort"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "startDate or endDate is missing or not a date, endDate is before startDate or more than 34 days after it, or sort is not a sort",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The read needs more time or memory than one request may use; narrow the date range, filters or grouping",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BigQueryJobListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": ""
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable",
+            "description": ""
+          },
+          "403": {
+            "description": "The API token lacks the operation\u0027s capability (missing_capability; errors[0] names it), is a workspace token naming another workspace or an organization-level operation, or belongs to an organization whose plan does not include API tokens (plan_upgrade_required; errors[0] names the plan that does)",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource does not exist or is not visible to this token",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests; retry after the Retry-After header, or the RateLimit-Reset header that carries the same seconds",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Requests the limit that refused this one allows in its window",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0.0
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Requests left in the window: 0 on a refusal",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0.0
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds until the window frees a request",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0.0
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying, the same as RateLimit-Reset",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0.0
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiTokenAuth": []
+          }
+        ],
+        "x-costfluent-scope": "workspace",
+        "x-costfluent-capability": [
+          "viewCosts"
+        ]
+      }
+    },
     "/v1/audit-logs": {
       "get": {
         "tags": [
@@ -29166,6 +29625,14 @@
             }
           },
           {
+            "name": "objectId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "actorId",
             "in": "query",
             "schema": {
@@ -29173,6 +29640,19 @@
               "oneOf": [
                 {
                   "$ref": "#/components/schemas/UserPublicId"
+                }
+              ]
+            }
+          },
+          {
+            "name": "actorKind",
+            "in": "query",
+            "description": "Only what this kind of actor did. An entry recorded before its actor\u0027s kind was stored matches none but partner, when a partner\u0027s manager acted.",
+            "schema": {
+              "nullable": true,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/AuditLogActorKind"
                 }
               ]
             }
@@ -29232,7 +29712,7 @@
         ],
         "responses": {
           "400": {
-            "description": "A query parameter is not of its type, such as a from that is not an RFC 3339 instant or an actorId that is not a user ID, or page \u00D7 limit passes the furthest page a list serves",
+            "description": "A query parameter is not of its type, such as a from that is not an RFC 3339 instant, an actorId that is not a user ID or an actorKind that is not a kind, objectId is not the ID of an object the audit log records, or page \u00D7 limit passes the furthest page a list serves",
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -30231,9 +30711,21 @@
           "Anomalies"
         ],
         "summary": "List anomalies",
-        "description": "Returns detected cost anomalies, newest charge date first. An unknown cloudAccountId answers 404.\n\nNeeds a token with \u0060viewAnomalies\u0060; a workspace token lists its own workspace only.",
+        "description": "Returns detected cost anomalies, newest charge date first. With workspaceId, only that workspace\u0027s; an unknown workspaceId, or a cloudAccountId not linked to it, answers 404, and a workspace the token may not view anomalies in answers 403. An unknown cloudAccountId answers 404.\n\nNeeds a token with \u0060viewAnomalies\u0060; a workspace token lists its own workspace only.",
         "operationId": "ListAnomalies",
         "parameters": [
+          {
+            "name": "workspaceId",
+            "in": "query",
+            "schema": {
+              "nullable": true,
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/WorkspacePublicId"
+                }
+              ]
+            }
+          },
           {
             "name": "cloudAccountId",
             "in": "query",
@@ -31170,7 +31662,7 @@
         },
         "responses": {
           "400": {
-            "description": "text is missing or longer than 1,000 characters; costReportIds names no report or more than ten, or any on a whole-workspace note; date is not occurredAt\u0027s day; a tag, the url, a context entry or appliesTo is not one a note may carry, or the category is not business, technical or provider",
+            "description": "text is missing or longer than 1,000 characters; costReportIds names no report or more than ten, or any on a whole-workspace note; date is not occurredAt\u0027s day; a tag, the url, a context entry or appliesTo is not one a note may carry, or the category is not business, technical or provider, or comes beside clearCategory",
             "content": {
               "application/problem\u002Bjson": {
                 "schema": {
@@ -33881,6 +34373,15 @@
             }
           },
           {
+            "name": "search",
+            "in": "query",
+            "description": "Lists only the items whose label, team, product and cost centre holds every word of the search, in any order, case ignored. A blank search lists every item; one longer than 200 characters is refused.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "description": "The page to return, counted from 1. A page below 1 reads page 1; one past the last returns no items.",
@@ -34570,7 +35071,7 @@
           "Allocation"
         ],
         "summary": "Preview an allocation rule",
-        "description": "Computes what the rule would move without creating it. Allocation is evaluated at query time, so enabling a rule restates history immediately. It reads the workspace\u0027s committed cost, so it needs \u0060viewCosts\u0060 as a cost read does.\n\nNeeds a token with \u0060viewCosts\u0060 and \u0060viewCostAllocation\u0060 on the workspace.",
+        "description": "Computes what the rule would move without creating it. Allocation is evaluated at query time, so enabling a rule restates history immediately. With \u0060ruleId\u0060 it previews an edit of that rule, which answers 404 when the workspace has no such rule. It reads the workspace\u0027s committed cost, so it needs \u0060viewCosts\u0060 as a cost read does.\n\nNeeds a token with \u0060viewCosts\u0060 and \u0060viewCostAllocation\u0060 on the workspace.",
         "operationId": "PreviewAllocationRule",
         "requestBody": {
           "x-name": "PreviewAllocationRuleRequest",
@@ -35336,6 +35837,17 @@
           }
         }
       },
+      "SearchablePaginatedRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PaginatedRequest"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false
+          }
+        ]
+      },
       "PaginatedRequest": {
         "type": "object",
         "additionalProperties": false
@@ -36071,7 +36583,7 @@
       "ListVirtualTagsRequest": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/PaginatedRequest"
+            "$ref": "#/components/schemas/SearchablePaginatedRequest"
           },
           {
             "type": "object",
@@ -37062,7 +37574,7 @@
       "ListTeamsRequest": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/PaginatedRequest"
+            "$ref": "#/components/schemas/SearchablePaginatedRequest"
           },
           {
             "type": "object",
@@ -37535,7 +38047,10 @@
           "GcpRecommender",
           "Curated",
           "BillingAnalysis",
-          "KubernetesAnalysis"
+          "KubernetesAnalysis",
+          "AwsCostExplorer",
+          "AzureResourceGraph",
+          "GcpClusterRecommender"
         ],
         "x-extensible-enum": [
           "operator",
@@ -37544,7 +38059,10 @@
           "gcpRecommender",
           "curated",
           "billingAnalysis",
-          "kubernetesAnalysis"
+          "kubernetesAnalysis",
+          "awsCostExplorer",
+          "azureResourceGraph",
+          "gcpClusterRecommender"
         ]
       },
       "SavingsItemKind": {
@@ -37658,7 +38176,7 @@
       "ListSavingsViewsRequest": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/PaginatedRequest"
+            "$ref": "#/components/schemas/SearchablePaginatedRequest"
           },
           {
             "type": "object",
@@ -38101,7 +38619,7 @@
       "ListSavedFiltersRequest": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/PaginatedRequest"
+            "$ref": "#/components/schemas/SearchablePaginatedRequest"
           },
           {
             "type": "object",
@@ -38946,7 +39464,7 @@
       "ListProvidersRequest": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/PaginatedRequest"
+            "$ref": "#/components/schemas/SearchablePaginatedRequest"
           },
           {
             "type": "object",
@@ -39290,6 +39808,10 @@
           },
           "agent_instance_id": {
             "type": "string"
+          },
+          "kubernetes_version": {
+            "type": "string",
+            "nullable": true
           },
           "window_start": {
             "type": "string",
@@ -39701,7 +40223,7 @@
       "ListFoldersRequest": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/PaginatedRequest"
+            "$ref": "#/components/schemas/SearchablePaginatedRequest"
           },
           {
             "type": "object",
@@ -41972,7 +42494,7 @@
       "ListDashboardsRequest": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/PaginatedRequest"
+            "$ref": "#/components/schemas/SearchablePaginatedRequest"
           },
           {
             "type": "object",
@@ -43407,7 +43929,7 @@
       "ListCostReportSubscriptionsRequest": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/PaginatedRequest"
+            "$ref": "#/components/schemas/SearchablePaginatedRequest"
           },
           {
             "type": "object",
@@ -44580,7 +45102,7 @@
       "ListCostReportsRequest": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/PaginatedRequest"
+            "$ref": "#/components/schemas/SearchablePaginatedRequest"
           },
           {
             "type": "object",
@@ -46483,6 +47005,10 @@
             "format": "date-time",
             "nullable": true
           },
+          "notEvaluatedReason": {
+            "type": "string",
+            "nullable": true
+          },
           "status": {
             "$ref": "#/components/schemas/AlertStatus"
           },
@@ -47174,7 +47700,7 @@
       "ListCostAlertsRequest": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/PaginatedRequest"
+            "$ref": "#/components/schemas/SearchablePaginatedRequest"
           },
           {
             "type": "object",
@@ -48218,6 +48744,14 @@
                 "$ref": "#/components/schemas/MetricGapFill"
               }
             ]
+          },
+          "granularity": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MetricGranularity"
+              }
+            ]
           }
         }
       },
@@ -48269,6 +48803,11 @@
             "type": "string",
             "format": "date"
           },
+          "hour": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
           "amount": {
             "type": "string",
             "format": "decimal",
@@ -48305,7 +48844,7 @@
       "ListBusinessMetricsRequest": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/PaginatedRequest"
+            "$ref": "#/components/schemas/SearchablePaginatedRequest"
           },
           {
             "type": "object",
@@ -49316,7 +49855,7 @@
       "ListBudgetsRequest": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/PaginatedRequest"
+            "$ref": "#/components/schemas/SearchablePaginatedRequest"
           },
           {
             "type": "object",
@@ -49753,6 +50292,379 @@
           }
         }
       },
+      "BigQueryJobDetailsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "job",
+          "live"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "nullable": true
+          },
+          "job": {
+            "$ref": "#/components/schemas/BigQueryJobRow"
+          },
+          "live": {
+            "$ref": "#/components/schemas/BigQueryLiveJobResponse"
+          }
+        }
+      },
+      "BigQueryJobRow": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "jobs",
+          "jobsWithoutCost",
+          "slotHours",
+          "tebibytesBilled",
+          "durationMs"
+        ],
+        "properties": {
+          "job": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BigQueryJobFacts"
+              }
+            ]
+          },
+          "labelValue": {
+            "type": "string",
+            "nullable": true
+          },
+          "jobs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cost": {
+            "type": "string",
+            "format": "decimal",
+            "pattern": "^-?[0-9]\u002B(\\.[0-9]{1,8})?$",
+            "nullable": true
+          },
+          "jobsWithoutCost": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "slotHours": {
+            "type": "number",
+            "format": "double"
+          },
+          "tebibytesBilled": {
+            "type": "number",
+            "format": "double"
+          },
+          "computeIntensity": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "durationMs": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "BigQueryJobFacts": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "location",
+          "jobId",
+          "statementType",
+          "labels",
+          "createdAt",
+          "onReservation",
+          "cacheHit"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "jobId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "statementType": {
+            "type": "string"
+          },
+          "onReservation": {
+            "type": "boolean"
+          },
+          "cacheHit": {
+            "type": "boolean"
+          },
+          "errorReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "labels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "BigQueryLiveJobResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "outcome",
+          "tables",
+          "stages",
+          "readsOtherTables"
+        ],
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/BigQueryLiveJobOutcome"
+          },
+          "statement": {
+            "type": "string",
+            "nullable": true
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BigQueryTableReference"
+            }
+          },
+          "readsOtherTables": {
+            "type": "boolean"
+          },
+          "stages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BigQueryJobStageUsage"
+            }
+          }
+        }
+      },
+      "BigQueryLiveJobOutcome": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Read",
+          "Off",
+          "Refused",
+          "NotFound",
+          "Unavailable"
+        ],
+        "x-extensible-enum": [
+          "read",
+          "off",
+          "refused",
+          "notFound",
+          "unavailable"
+        ]
+      },
+      "BigQueryTableReference": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "dataset",
+          "table"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "dataset": {
+            "type": "string"
+          },
+          "table": {
+            "type": "string"
+          }
+        }
+      },
+      "BigQueryJobStageUsage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "slotMs",
+          "recordsRead",
+          "recordsWritten",
+          "shuffleBytes"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "slotMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recordsRead": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recordsWritten": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "shuffleBytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "GetBigQueryJobRequest": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "BigQueryJobListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rows",
+          "total",
+          "failedOrStopped",
+          "unconverted",
+          "projects",
+          "truncated"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "nullable": true
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BigQueryJobRow"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "total": {
+            "$ref": "#/components/schemas/BigQueryJobTotal"
+          },
+          "failedOrStopped": {
+            "$ref": "#/components/schemas/BigQueryJobTotal"
+          },
+          "unmatchedCost": {
+            "type": "string",
+            "format": "decimal",
+            "pattern": "^-?[0-9]\u002B(\\.[0-9]{1,8})?$",
+            "nullable": true
+          },
+          "unconverted": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyAmount"
+            }
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BigQueryJobProject"
+            }
+          },
+          "historyFloor": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          }
+        }
+      },
+      "BigQueryJobTotal": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "jobs",
+          "jobsWithoutCost"
+        ],
+        "properties": {
+          "jobs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cost": {
+            "type": "string",
+            "format": "decimal",
+            "pattern": "^-?[0-9]\u002B(\\.[0-9]{1,8})?$",
+            "nullable": true
+          },
+          "jobsWithoutCost": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "BigQueryJobProject": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "location",
+          "outcome",
+          "collectedAt"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/BigQueryProjectOutcome"
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "collectedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "BigQueryProjectOutcome": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Collected",
+          "NotConfigured",
+          "Refused"
+        ],
+        "x-extensible-enum": [
+          "collected",
+          "notConfigured",
+          "refused"
+        ]
+      },
+      "ListBigQueryJobsRequest": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "BigQueryJobSort": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Cost",
+          "Intensity"
+        ],
+        "enum": [
+          "cost",
+          "intensity"
+        ]
+      },
       "PaginatedResponseOfAuditLogEntryResponse": {
         "type": "object",
         "additionalProperties": false,
@@ -49803,6 +50715,18 @@
             "type": "string",
             "nullable": true
           },
+          "actorKind": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AuditLogActorKind"
+              }
+            ]
+          },
+          "apiTokenName": {
+            "type": "string",
+            "nullable": true
+          },
           "targetUserId": {
             "nullable": true,
             "oneOf": [
@@ -49839,6 +50763,26 @@
       "AuditEventPublicId": {
         "type": "string",
         "pattern": "^aud_[A-Za-z0-9_-]{22}$"
+      },
+      "AuditLogActorKind": {
+        "type": "string",
+        "description": "",
+        "x-enumNames": [
+          "Member",
+          "ApiToken",
+          "Partner",
+          "Costfluent",
+          "System",
+          "Anonymous"
+        ],
+        "x-extensible-enum": [
+          "member",
+          "apiToken",
+          "partner",
+          "costfluent",
+          "system",
+          "anonymous"
+        ]
       },
       "ListAuditLogsRequest": {
         "allOf": [
@@ -50629,6 +51573,9 @@
                 "$ref": "#/components/schemas/AnnotationCategory"
               }
             ]
+          },
+          "clearCategory": {
+            "type": "boolean"
           }
         }
       },
@@ -51715,7 +52662,7 @@
       "ListSegmentsRequest": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/PaginatedRequest"
+            "$ref": "#/components/schemas/SearchablePaginatedRequest"
           },
           {
             "type": "object",
@@ -52073,6 +53020,14 @@
           "priority": {
             "type": "integer",
             "format": "int32"
+          },
+          "ruleId": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AllocationRulePublicId"
+              }
+            ]
           }
         }
       },

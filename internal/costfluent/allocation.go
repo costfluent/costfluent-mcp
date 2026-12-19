@@ -285,7 +285,9 @@ func (c *Client) GetAllocationCoverage(
 // PreviewAllocationRuleInput is a candidate rule and the window to try it over. StartDate and
 // EndDate are calendar days in YYYY-MM-DD form, both included, at most 366 days apart. Filter is
 // CQL text or the cost filter JSON document. Priority places the candidate among the saved rules
-// (lower wins); nil takes the API's default, 100. WorkspaceID falls back to the client's default.
+// (lower wins); nil takes the API's default, 100. RuleID names the saved rule the candidate edits,
+// which is then previewed in its place; empty previews a new rule. WorkspaceID falls back to the
+// client's default.
 type PreviewAllocationRuleInput struct {
 	WorkspaceID string `json:"workspaceId"`
 	StartDate   string `json:"startDate"`
@@ -293,6 +295,7 @@ type PreviewAllocationRuleInput struct {
 	Filter      string `json:"filter"`
 	SegmentID   string `json:"segmentId"`
 	Priority    *int   `json:"priority,omitempty"`
+	RuleID      string `json:"ruleId,omitempty"`
 }
 
 // AllocationRulePreview is what a candidate rule would move in one billing currency: the cost and

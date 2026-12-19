@@ -82,6 +82,36 @@ func TestUpdateAllocationLookupSendsEntriesOnlyWhenGiven(t *testing.T) {
 	}
 }
 
+// A pointer to a nil slice replaces the list with none, as one to an empty slice does, rather than
+// sending the null the API reads as keeping it, and the caller's input is left as it was.
+func TestAllocationLookupUpdatesSendANilSliceAsAnEmptyList(t *testing.T) {
+	body := `{"id":"alk_1","name":"Owners","keyField":"ServiceName","columns":[],"createdAt":"2026-12-10T00:00:00Z"}`
+	c, got := testClient(t, stub{200, body}, stub{200, body})
+	ctx := context.Background()
+	var entries []AllocationLookupEntry
+	var patterns []AllocationLookupPattern
+
+	if _, err := c.UpdateAllocationLookup(ctx, "ws_1", "alk_1", &UpdateAllocationLookupInput{
+		Name: "Owners", KeyField: "ServiceName", Entries: &entries, Patterns: &patterns,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ReplaceAllocationLookupEntries(ctx, "ws_1", "alk_1", &ReplaceAllocationLookupEntriesInput{Patterns: &patterns}); err != nil {
+		t.Fatal(err)
+	}
+
+	for i, request := range *got {
+		for _, field := range []string{"entries", "patterns"} {
+			if list, ok := request.Body[field].([]any); !ok || len(list) != 0 {
+				t.Errorf("request %d sent %s as %v, want an empty list", i, field, request.Body[field])
+			}
+		}
+	}
+	if entries != nil || patterns != nil {
+		t.Errorf("the caller's slices became %v and %v", entries, patterns)
+	}
+}
+
 // Replacing entries sends the whole list, an empty one when none is given, and keeps the definition.
 func TestReplaceAllocationLookupEntriesSendsTheWholeList(t *testing.T) {
 	c, got := testClient(t, stub{200, `{"id":"alk_1","name":"Owners","keyField":"ServiceName","columns":[],"entryCount":0,
